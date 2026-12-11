@@ -278,6 +278,7 @@ private fun AuthenticatedAppShell(
             initializer {
                 AiMuftiViewModel(
                     currentUserId = currentUserId,
+                    learningRepository = learningRepository,
                     vaultRepository = vaultRepository,
                     aiMuftiService = aiMuftiService
                 )

@@ -177,15 +177,31 @@ service cloud.firestore {
       allow delete: if hasAdminPermission('manage_questions') && isValidId(questionId);
     }
 
-    // Daily Hadiths & Ayahs
+    // Daily Hadiths, Ayahs & Duas
     match /dailyHadiths/{hadithId} {
       allow get: if isSignedIn();
       allow list: if isSignedIn() && (existing().active == true || hasAdminPermission('manage_hadiths'));
       allow create, update: if hasAdminPermission('manage_hadiths') && isValidId(hadithId) &&
-                               incoming().type in ['HADITH', 'AYAH'] &&
+                               incoming().type in ['HADITH', 'AYAH', 'DUA'] &&
+                               (!('topic' in incoming()) || (incoming().topic is string && incoming().topic.size() <= 120)) &&
                                incoming().active is bool &&
                                incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
       allow delete: if hasAdminPermission('manage_hadiths') && isValidId(hadithId);
+    }
+
+    // Prophet & Nabi Stories (Admin-curated & published)
+    match /prophetStories/{storyId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && (existing().active == true || hasAdminPermission('manage_stories') || hasAdminPermission('manage_lessons'));
+      allow create, update: if (hasAdminPermission('manage_stories') || hasAdminPermission('manage_lessons')) &&
+                               isValidId(storyId) &&
+                               incoming().prophetNameEn is string && incoming().prophetNameEn.size() > 0 && incoming().prophetNameEn.size() <= 160 &&
+                               incoming().titleEn is string && incoming().titleEn.size() <= 200 &&
+                               incoming().active is bool &&
+                               incoming().orderIndex is int &&
+                               incoming().chapters is list && incoming().chapters.size() <= 30 &&
+                               incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if (hasAdminPermission('manage_stories') || hasAdminPermission('manage_lessons')) && isValidId(storyId);
     }
 
     // Personal Knowledge Vault Bookmarks (strictly owner-scoped)

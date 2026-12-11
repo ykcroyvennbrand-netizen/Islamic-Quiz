@@ -3,6 +3,7 @@ package com.example.data.firebase
 import com.example.data.model.DailyHadith
 import com.example.data.model.Lesson
 import com.example.data.model.NoticeItem
+import com.example.data.model.ProphetStory
 import com.example.data.model.QuizCategory
 import com.example.data.model.QuizQuestion
 import com.example.data.model.SUPER_ADMIN_UID
@@ -214,6 +215,7 @@ class AdminRepository(
             requireAdminUid()
             val payload = mutableMapOf<String, Any>(
                 "type" to hadith.type,
+                "topic" to hadith.topic.trim(),
                 "arabicText" to hadith.arabicText.trim(),
                 "textEn" to hadith.textEn.trim(),
                 "textBn" to hadith.textBn.trim(),
@@ -243,6 +245,75 @@ class AdminRepository(
         return try {
             requireAdminUid()
             db.collection("dailyHadiths").document(hadithId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveProphetStory(story: ProphetStory): Result<String> {
+        val isNew = story.id.isBlank()
+        val docRef = if (isNew) db.collection("prophetStories").document() else db.collection("prophetStories").document(story.id)
+        return try {
+            requireAdminUid()
+            val safeNameEn = story.prophetNameEn.ifBlank { story.prophetNameBn }.trim()
+            val safeTitleEn = story.titleEn.ifBlank { story.titleBn.ifBlank { safeNameEn } }.trim()
+            val chaptersPayload = story.chapters.map { ch ->
+                mapOf(
+                    "headingEn" to ch.headingEn.trim(),
+                    "headingBn" to ch.headingBn.trim(),
+                    "storyEn" to ch.storyEn.trim(),
+                    "storyBn" to ch.storyBn.trim(),
+                    "quranRef" to ch.quranRef.trim()
+                )
+            }
+            val payload = mutableMapOf<String, Any>(
+                "prophetNameEn" to safeNameEn,
+                "prophetNameBn" to story.prophetNameBn.trim(),
+                "titleEn" to safeTitleEn,
+                "titleBn" to story.titleBn.trim(),
+                "summaryEn" to story.summaryEn.trim(),
+                "summaryBn" to story.summaryBn.trim(),
+                "primaryReference" to story.primaryReference.trim(),
+                "chapters" to chaptersPayload,
+                "keyLessonsEn" to story.keyLessonsEn.map { it.trim() }.filter { it.isNotBlank() },
+                "keyLessonsBn" to story.keyLessonsBn.map { it.trim() }.filter { it.isNotBlank() },
+                "orderIndex" to story.orderIndex,
+                "active" to story.active,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (isNew) {
+                payload["createdAt"] = FieldValue.serverTimestamp()
+                docRef.set(payload).await()
+                if (story.active) {
+                    postBroadcastNotification(
+                        titleEn = "New Story: $safeNameEn",
+                        titleBn = "নতুন কাহিনী: ${story.prophetNameBn.ifBlank { safeNameEn }.trim()}",
+                        messageEn = safeTitleEn,
+                        messageBn = story.titleBn.ifBlank { safeTitleEn }.trim(),
+                        type = "ANNOUNCEMENT"
+                    )
+                }
+            } else {
+                docRef.update(payload).await()
+            }
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, if (isNew) OperationType.CREATE else OperationType.UPDATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteProphetStory(storyId: String): Result<Unit> {
+        val path = "prophetStories/$storyId"
+        return try {
+            requireAdminUid()
+            db.collection("prophetStories").document(storyId).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

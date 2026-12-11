@@ -27,6 +27,7 @@ object AdminPermission {
     const val MANAGE_LESSONS = "manage_lessons"
     const val MANAGE_QUESTIONS = "manage_questions"
     const val MANAGE_HADITHS = "manage_hadiths"
+    const val MANAGE_STORIES = "manage_stories"
     const val MANAGE_NOTICES = "manage_notices"
     const val VIEW_ANALYTICS = "view_analytics"
 
@@ -35,6 +36,7 @@ object AdminPermission {
         MANAGE_LESSONS,
         MANAGE_QUESTIONS,
         MANAGE_HADITHS,
+        MANAGE_STORIES,
         MANAGE_NOTICES,
         VIEW_ANALYTICS
     )
@@ -181,7 +183,8 @@ data class QuizQuestion(
 @IgnoreExtraProperties
 data class DailyHadith(
     @DocumentId val id: String = "",
-    val type: String = "HADITH", // HADITH or AYAH
+    val type: String = "HADITH", // HADITH, AYAH, or DUA
+    val topic: String = "",
     val arabicText: String = "",
     val textEn: String = "",
     val textBn: String = "",
@@ -305,6 +308,7 @@ data class AdminDashboardStats(
     val totalLessons: Int = 0,
     val totalQuestions: Int = 0,
     val totalHadiths: Int = 0,
+    val totalStories: Int = 0,
     val activeNotices: Int = 0
 )
 
@@ -315,6 +319,8 @@ data class AiMuftiContext(
     val referenceSource: String = ""
 )
 
+@Keep
+@IgnoreExtraProperties
 data class ProphetStoryChapter(
     val headingEn: String = "",
     val headingBn: String = "",
@@ -329,7 +335,10 @@ data class ProphetStoryChapter(
         if (lang == AppLanguage.BANGLA && storyBn.isNotBlank()) storyBn else storyEn.ifBlank { storyBn }
 }
 
+@Keep
+@IgnoreExtraProperties
 data class ProphetStory(
+    @DocumentId val id: String = "",
     val prophetNameEn: String = "",
     val prophetNameBn: String = "",
     val titleEn: String = "",
@@ -339,7 +348,11 @@ data class ProphetStory(
     val chapters: List<ProphetStoryChapter> = emptyList(),
     val keyLessonsEn: List<String> = emptyList(),
     val keyLessonsBn: List<String> = emptyList(),
-    val primaryReference: String = ""
+    val primaryReference: String = "",
+    val orderIndex: Long = 0L,
+    val active: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun localizedName(lang: AppLanguage): String =
         if (lang == AppLanguage.BANGLA && prophetNameBn.isNotBlank()) prophetNameBn else prophetNameEn.ifBlank { prophetNameBn }

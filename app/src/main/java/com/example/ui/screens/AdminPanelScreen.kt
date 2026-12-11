@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -57,6 +58,7 @@ import com.example.data.model.AdminPermission
 import com.example.data.model.DailyHadith
 import com.example.data.model.Lesson
 import com.example.data.model.NoticeItem
+import com.example.data.model.ProphetStory
 import com.example.data.model.QuizCategory
 import com.example.data.model.QuizQuestion
 import com.example.data.model.SUPER_ADMIN_UID
@@ -84,7 +86,7 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.viewmodel.AdminViewModel
 
 private enum class AdminTab {
-    OVERVIEW, CATEGORIES, LESSONS, QUESTIONS, HADITHS, NOTICES, ADMINS
+    OVERVIEW, CATEGORIES, LESSONS, QUESTIONS, HADITHS, STORIES, NOTICES, ADMINS
 }
 
 @Composable
@@ -105,6 +107,7 @@ fun AdminPanelScreen(
     val lessons by adminViewModel.lessons.collectAsStateWithLifecycle()
     val questions by adminViewModel.questions.collectAsStateWithLifecycle()
     val hadiths by adminViewModel.dailyHadiths.collectAsStateWithLifecycle()
+    val stories by adminViewModel.prophetStories.collectAsStateWithLifecycle()
     val notices by adminViewModel.notices.collectAsStateWithLifecycle()
     val statusMessage by adminViewModel.statusMessage.collectAsStateWithLifecycle()
     val successMessage by adminViewModel.successMessage.collectAsStateWithLifecycle()
@@ -117,6 +120,9 @@ fun AdminPanelScreen(
             if (currentUserProfile.hasPermission(AdminPermission.MANAGE_LESSONS)) add(AdminTab.LESSONS to strings.adminLessonsTab)
             if (currentUserProfile.hasPermission(AdminPermission.MANAGE_QUESTIONS)) add(AdminTab.QUESTIONS to strings.adminQuestionsTab)
             if (currentUserProfile.hasPermission(AdminPermission.MANAGE_HADITHS)) add(AdminTab.HADITHS to strings.adminHadithsTab)
+            if (currentUserProfile.hasPermission(AdminPermission.MANAGE_STORIES) || currentUserProfile.hasPermission(AdminPermission.MANAGE_LESSONS)) {
+                add(AdminTab.STORIES to strings.adminStoriesTab)
+            }
             if (currentUserProfile.hasPermission(AdminPermission.MANAGE_NOTICES)) add(AdminTab.NOTICES to strings.adminNoticesTab)
             if (isSuperAdmin) add(AdminTab.ADMINS to strings.adminAdminsTab)
         }
@@ -131,6 +137,8 @@ fun AdminPanelScreen(
     var showQuestionDialog by remember { mutableStateOf(false) }
     var editingHadith by remember { mutableStateOf<DailyHadith?>(null) }
     var showHadithDialog by remember { mutableStateOf(false) }
+    var editingStory by remember { mutableStateOf<ProphetStory?>(null) }
+    var showStoryDialog by remember { mutableStateOf(false) }
     var editingNotice by remember { mutableStateOf<NoticeItem?>(null) }
     var showNoticeDialog by remember { mutableStateOf(false) }
     var editingAdminUser by remember { mutableStateOf<UserProfile?>(null) }
@@ -246,7 +254,11 @@ fun AdminPanelScreen(
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 AdminStatCard(strings.totalQuestionsHadithsStat, "${stats.totalQuestions + stats.totalHadiths}", Icons.Rounded.Quiz, Modifier.weight(1f))
+                                AdminStatCard(strings.totalStoriesStat, "${stats.totalStories}", Icons.Rounded.AutoStories, Modifier.weight(1f))
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 AdminStatCard(strings.activeNoticesStat, "${stats.activeNotices}", Icons.Rounded.Campaign, Modifier.weight(1f))
+                                Spacer(Modifier.weight(1f))
                             }
                         }
                     }
@@ -275,7 +287,8 @@ fun AdminPanelScreen(
                                 )
                             }
                             if (currentUserProfile.hasPermission(AdminPermission.MANAGE_CATEGORIES) ||
-                                currentUserProfile.hasPermission(AdminPermission.MANAGE_HADITHS)
+                                currentUserProfile.hasPermission(AdminPermission.MANAGE_HADITHS) ||
+                                currentUserProfile.hasPermission(AdminPermission.MANAGE_STORIES)
                             ) {
                                 TactilePrimaryButton(
                                     strings.aiAdminGenerateTitle,
@@ -285,17 +298,34 @@ fun AdminPanelScreen(
                                     onClick = { showAiGeneratorDialog = true }
                                 )
                             }
+                            if (currentUserProfile.hasPermission(AdminPermission.MANAGE_HADITHS)) {
+                                TactilePrimaryButton(
+                                    strings.addDailyHadith,
+                                    icon = Icons.Rounded.MenuBook,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    testTag = "admin_quick_add_hadith",
+                                    onClick = { editingHadith = null; showHadithDialog = true }
+                                )
+                            }
+                            if (currentUserProfile.hasPermission(AdminPermission.MANAGE_STORIES) ||
+                                currentUserProfile.hasPermission(AdminPermission.MANAGE_LESSONS)
+                            ) {
+                                TactileOutlinedButton(
+                                    strings.addProphetStory,
+                                    icon = Icons.Rounded.AutoStories,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    testTag = "admin_quick_add_story",
+                                    onClick = { editingStory = null; showStoryDialog = true }
+                                )
+                            }
                             if (currentUserProfile.hasPermission(AdminPermission.MANAGE_CATEGORIES)) {
-                                TactilePrimaryButton(strings.addCategory, icon = Icons.Rounded.Add, modifier = Modifier.fillMaxWidth(), onClick = { editingCategory = null; showCategoryDialog = true })
+                                TactileOutlinedButton(strings.addCategory, icon = Icons.Rounded.Add, modifier = Modifier.fillMaxWidth(), onClick = { editingCategory = null; showCategoryDialog = true })
                             }
                             if (currentUserProfile.hasPermission(AdminPermission.MANAGE_LESSONS)) {
                                 TactileOutlinedButton(strings.addLesson, icon = Icons.Rounded.Add, modifier = Modifier.fillMaxWidth(), onClick = { editingLesson = null; showLessonDialog = true })
                             }
                             if (currentUserProfile.hasPermission(AdminPermission.MANAGE_QUESTIONS)) {
                                 TactileOutlinedButton(strings.addQuestion, icon = Icons.Rounded.Add, modifier = Modifier.fillMaxWidth(), onClick = { editingQuestion = null; showQuestionDialog = true })
-                            }
-                            if (currentUserProfile.hasPermission(AdminPermission.MANAGE_HADITHS)) {
-                                TactileOutlinedButton(strings.addDailyHadith, icon = Icons.Rounded.Add, modifier = Modifier.fillMaxWidth(), onClick = { editingHadith = null; showHadithDialog = true })
                             }
                             if (currentUserProfile.hasPermission(AdminPermission.MANAGE_NOTICES)) {
                                 TactileOutlinedButton(strings.createNotice, icon = Icons.Rounded.Campaign, modifier = Modifier.fillMaxWidth(), onClick = { editingNotice = null; showNoticeDialog = true })
@@ -354,11 +384,32 @@ fun AdminPanelScreen(
                         TactilePrimaryButton(strings.addDailyHadith, icon = Icons.Rounded.Add, modifier = Modifier.fillMaxWidth(), onClick = { editingHadith = null; showHadithDialog = true })
                     }
                     items(hadiths, key = { it.id }) { h ->
+                        val topicTag = if (h.topic.isNotBlank()) " • ${h.topic}" else ""
                         AdminItemRow(
                             title = h.localizedText(language),
-                            subtitle = "${h.type} • ${h.referenceSource}",
+                            subtitle = "${h.type}$topicTag • ${h.referenceSource}",
                             onEdit = { editingHadith = h; showHadithDialog = true },
                             onDelete = { adminViewModel.deleteDailyHadith(h.id) }
+                        )
+                    }
+                }
+
+                AdminTab.STORIES -> {
+                    item {
+                        TactilePrimaryButton(
+                            strings.addProphetStory,
+                            icon = Icons.Rounded.Add,
+                            modifier = Modifier.fillMaxWidth(),
+                            testTag = "admin_add_story_button",
+                            onClick = { editingStory = null; showStoryDialog = true }
+                        )
+                    }
+                    items(stories, key = { it.id }) { s ->
+                        AdminItemRow(
+                            title = "${s.localizedName(language)}: ${s.localizedTitle(language)}",
+                            subtitle = "${s.chapters.size} chapters • ${s.primaryReference.ifBlank { "Quran & Sunnah" }}",
+                            onEdit = { editingStory = s; showStoryDialog = true },
+                            onDelete = { adminViewModel.deleteProphetStory(s.id) }
                         )
                     }
                 }
@@ -455,6 +506,9 @@ fun AdminPanelScreen(
     if (showHadithDialog) {
         DailyHadithEditorDialog(editingHadith, adminViewModel) { showHadithDialog = false }
     }
+    if (showStoryDialog) {
+        ProphetStoryEditorDialog(editingStory, adminViewModel) { showStoryDialog = false }
+    }
     if (showNoticeDialog) {
         NoticeEditorDialog(editingNotice, adminViewModel) { showNoticeDialog = false }
     }
@@ -466,9 +520,12 @@ fun AdminPanelScreen(
             currentUserProfile.hasPermission(AdminPermission.MANAGE_LESSONS) &&
             currentUserProfile.hasPermission(AdminPermission.MANAGE_QUESTIONS)
         val canHadith = currentUserProfile.hasPermission(AdminPermission.MANAGE_HADITHS)
+        val canStories = currentUserProfile.hasPermission(AdminPermission.MANAGE_STORIES) ||
+            currentUserProfile.hasPermission(AdminPermission.MANAGE_LESSONS)
         AiAdminContentGeneratorDialog(
             canManageQuizContent = canQuiz,
             canManageHadiths = canHadith,
+            canManageStories = canStories,
             isBusy = isBusy,
             onPublishLessonQuiz = { topicEn, titleBn, iconKey, count ->
                 adminViewModel.generateAndPublishLessonWithQuiz(topicEn, titleBn, iconKey, count) {
@@ -477,6 +534,11 @@ fun AdminPanelScreen(
             },
             onPublishHadiths = { topicEn, count ->
                 adminViewModel.generateAndPublishHadiths(topicEn, count) {
+                    showAiGeneratorDialog = false
+                }
+            },
+            onPublishStory = { prophetName ->
+                adminViewModel.generateAndPublishProphetStory(prophetName) {
                     showAiGeneratorDialog = false
                 }
             },

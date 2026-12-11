@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.content.IslamicKnowledgeLibrary
+import com.example.data.firebase.LearningRepository
 import com.example.data.firebase.VaultAndNoticeRepository
 import com.example.data.firebase.unwrapFirestoreThrowable
 import com.example.data.model.AiChatMessage
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -41,6 +43,7 @@ enum class AiMuftiMode {
 @OptIn(ExperimentalCoroutinesApi::class)
 class AiMuftiViewModel(
     private val currentUserId: String,
+    private val learningRepository: LearningRepository,
     private val vaultRepository: VaultAndNoticeRepository,
     private val aiMuftiService: AiMuftiService
 ) : ViewModel() {
@@ -85,12 +88,58 @@ class AiMuftiViewModel(
     private val _isMissingKey = MutableStateFlow(false)
     val isMissingKey: StateFlow<Boolean> = _isMissingKey.asStateFlow()
 
-    // Hadith Explorer state (preloaded with authentic curated Hadiths)
-    private val _hadithList = MutableStateFlow(IslamicKnowledgeLibrary.getHadiths("Iman & Faith"))
-    val hadithList: StateFlow<List<DailyHadith>> = _hadithList.asStateFlow()
+    val firestoreHadiths: StateFlow<List<DailyHadith>> =
+        learningRepository.observeDailyHadiths(includeInactive = false)
+            .catch { emit(emptyList()) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    private val _activeHadithTopic = MutableStateFlow("Iman & Faith")
-    val activeHadithTopic: StateFlow<String> = _activeHadithTopic.asStateFlow()
+    val firestoreStories: StateFlow<List<ProphetStory>> =
+        learningRepository.observeProphetStories(includeInactive = false)
+            .catch { emit(emptyList()) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val availableStories: StateFlow<List<ProphetStory>> =
+        firestoreStories.map { remote ->
+            val merged = mutableListOf<ProphetStory>()
+            val seenNames = mutableSetOf<String>()
+            (remote + IslamicKnowledgeLibrary.getAllProphetStories()).forEach { s ->
+                val key = s.prophetNameEn.trim().lowercase()
+                if (key.isNotBlank() && seenNames.add(key)) {
+                    merged.add(s)
+                }
+            }
+            merged
+        }.stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000L),
+            IslamicKnowledgeLibrary.getAllProphetStories()
+        )
+
+    // Hadith Explorer state (merges Admin-published Firestore Hadiths + curated library)
+    private val _selectedHadithTopic = MutableStateFlow("ALL")
+    val activeHadithTopic: StateFlow<String> = _selectedHadithTopic.asStateFlow()
+
+    private val _fetchedHadiths = MutableStateFlow<List<DailyHadith>>(emptyList())
+
+    val hadithList: StateFlow<List<DailyHadith>> = combine(
+        firestoreHadiths,
+        _fetchedHadiths,
+        _selectedHadithTopic
+    ) { remote, fetched, topic ->
+        val matchingRemote = filterHadithsByTopic(remote, topic)
+        val curated = if (topic == "ALL") {
+            IslamicKnowledgeLibrary.getAllDailyHadiths()
+        } else {
+            IslamicKnowledgeLibrary.getHadiths(topic)
+        }
+        (matchingRemote + fetched + curated).distinctBy {
+            it.referenceSource.ifBlank { it.textEn.ifBlank { it.id } }.trim().lowercase()
+        }
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000L),
+        IslamicKnowledgeLibrary.getAllDailyHadiths()
+    )
 
     private val _isLoadingHadiths = MutableStateFlow(false)
     val isLoadingHadiths: StateFlow<Boolean> = _isLoadingHadiths.asStateFlow()
@@ -98,7 +147,7 @@ class AiMuftiViewModel(
     private val _savedHadithIds = MutableStateFlow<Set<String>>(emptySet())
     val savedHadithIds: StateFlow<Set<String>> = _savedHadithIds.asStateFlow()
 
-    // Stories of the Prophets (Nabi) state (preloaded with Prophet Adam AS)
+    // Stories of the Prophets (Nabi) state (preloaded with Admin/curated story)
     private val _prophetStory = MutableStateFlow(IslamicKnowledgeLibrary.findProphetStory("Prophet Adam (AS)"))
     val prophetStory: StateFlow<ProphetStory?> = _prophetStory.asStateFlow()
 
@@ -195,6 +244,17 @@ class AiMuftiViewModel(
         }
     }
 
+    private fun filterHadithsByTopic(items: List<DailyHadith>, topic: String): List<DailyHadith> {
+        val q = topic.trim().lowercase()
+        if (q.isBlank() || q == "all") return items
+        val tokens = q.split(" ", "&", "/").map { it.trim() }.filter { it.length >= 3 }
+        return items.filter { h ->
+            val haystack = "${h.topic} ${h.textEn} ${h.textBn} ${h.explanationEn} ${h.referenceSource}".lowercase()
+            h.topic.equals(topic, ignoreCase = true) ||
+                tokens.any { haystack.contains(it) }
+        }
+    }
+
     fun fetchHadiths(topic: String, append: Boolean = false) {
         val cleanTopic = topic.trim()
         if (cleanTopic.isBlank() || _isLoadingHadiths.value) return
@@ -203,44 +263,34 @@ class AiMuftiViewModel(
             _isLoadingHadiths.value = true
             _errorMessage.value = null
             _isMissingKey.value = false
-            _activeHadithTopic.value = cleanTopic
+            _selectedHadithTopic.value = cleanTopic
+            if (!append) _fetchedHadiths.value = emptyList()
 
-            val excludeRefs = if (append) _hadithList.value.map { it.referenceSource } else emptyList()
-            val curated = IslamicKnowledgeLibrary.getHadiths(cleanTopic, excludeRefs)
+            val effectiveTopic = if (cleanTopic.equals("ALL", ignoreCase = true)) {
+                "Essential Sahih Hadiths & Duas"
+            } else {
+                cleanTopic
+            }
+            val excludeRefs = if (append) hadithList.value.map { it.referenceSource } else emptyList()
 
             if (!aiMuftiService.isConfigured()) {
-                if (append) {
-                    _hadithList.update { existing -> (existing + curated).distinctBy { it.id } }
-                } else {
-                    _hadithList.value = curated
-                }
                 _isLoadingHadiths.value = false
                 return@launch
             }
 
-            if (!append && curated.isNotEmpty()) {
-                _hadithList.value = curated
-            }
-
             val res = aiMuftiService.generateHadithCollection(
-                topic = cleanTopic,
+                topic = effectiveTopic,
                 count = 6,
                 excludeRefs = excludeRefs
             )
             res.onSuccess { list ->
                 if (append) {
-                    _hadithList.update { existing -> (existing + list).distinctBy { it.id } }
+                    _fetchedHadiths.update { existing -> (existing + list).distinctBy { it.id } }
                 } else {
-                    _hadithList.value = (list + curated).distinctBy { it.referenceSource.ifBlank { it.id } }
+                    _fetchedHadiths.value = list
                 }
             }.onFailure { err ->
-                if (append) {
-                    if (curated.isNotEmpty()) {
-                        _hadithList.update { existing -> (existing + curated).distinctBy { it.id } }
-                    } else {
-                        handleAiFailure(err)
-                    }
-                } else if (_hadithList.value.isEmpty()) {
+                if (hadithList.value.isEmpty() || append) {
                     handleAiFailure(err)
                 }
             }
@@ -290,27 +340,34 @@ class AiMuftiViewModel(
             _errorMessage.value = null
             _isMissingKey.value = false
 
-            val curated = IslamicKnowledgeLibrary.findProphetStory(cleanName)
+            val lower = cleanName.lowercase()
+            val localOrRemote = availableStories.value.firstOrNull { s ->
+                s.prophetNameEn.lowercase() == lower ||
+                    s.prophetNameBn.lowercase() == lower ||
+                    s.prophetNameEn.lowercase().contains(lower) ||
+                    s.titleEn.lowercase().contains(lower)
+            } ?: IslamicKnowledgeLibrary.findProphetStory(cleanName)
+
+            if (localOrRemote != null) {
+                _prophetStory.value = localOrRemote
+            }
+
             if (!aiMuftiService.isConfigured()) {
-                if (curated != null) {
-                    _prophetStory.value = curated
-                } else {
+                if (localOrRemote == null) {
                     _isMissingKey.value = true
                 }
                 _isLoadingStory.value = false
                 return@launch
             }
 
-            if (curated != null) {
-                _prophetStory.value = curated
-            }
-
-            val res = aiMuftiService.generateProphetStory(cleanName)
-            res.onSuccess { story ->
-                _prophetStory.value = story
-            }.onFailure { err ->
-                if (curated == null) {
-                    handleAiFailure(err)
+            if (localOrRemote == null || !firestoreStories.value.any { it.prophetNameEn.equals(localOrRemote.prophetNameEn, ignoreCase = true) }) {
+                val res = aiMuftiService.generateProphetStory(cleanName)
+                res.onSuccess { story ->
+                    _prophetStory.value = story
+                }.onFailure { err ->
+                    if (localOrRemote == null) {
+                        handleAiFailure(err)
+                    }
                 }
             }
             _isLoadingStory.value = false

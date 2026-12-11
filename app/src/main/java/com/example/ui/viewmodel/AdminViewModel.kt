@@ -12,6 +12,7 @@ import com.example.data.model.AdminDashboardStats
 import com.example.data.model.DailyHadith
 import com.example.data.model.Lesson
 import com.example.data.model.NoticeItem
+import com.example.data.model.ProphetStory
 import com.example.data.model.QuizCategory
 import com.example.data.model.QuizQuestion
 import com.example.data.model.UserProfile
@@ -58,12 +59,17 @@ class AdminViewModel(
         .catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
+    val prophetStories: StateFlow<List<ProphetStory>> = learningRepository.observeProphetStories(includeInactive = true)
+        .catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
     val stats: StateFlow<AdminDashboardStats> = combine(
         users,
         categories,
         lessons,
         questions,
         dailyHadiths,
+        prophetStories,
         notices
     ) { arr ->
         @Suppress("UNCHECKED_CAST")
@@ -77,7 +83,9 @@ class AdminViewModel(
         @Suppress("UNCHECKED_CAST")
         val hList = arr[4] as List<DailyHadith>
         @Suppress("UNCHECKED_CAST")
-        val nList = arr[5] as List<NoticeItem>
+        val sList = arr[5] as List<ProphetStory>
+        @Suppress("UNCHECKED_CAST")
+        val nList = arr[6] as List<NoticeItem>
 
         AdminDashboardStats(
             totalUsers = uList.count { it.resolvedRole != UserRole.GUEST },
@@ -86,6 +94,7 @@ class AdminViewModel(
             totalLessons = lList.size,
             totalQuestions = qList.size,
             totalHadiths = hList.size,
+            totalStories = sList.size,
             activeNotices = nList.count { it.active }
         )
     }.catch { error ->
@@ -194,6 +203,27 @@ class AdminViewModel(
         }
     }
 
+    fun saveProphetStory(story: ProphetStory, onDone: () -> Unit) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = adminRepository.saveProphetStory(story)
+            _isBusy.value = false
+            if (res.isSuccess) {
+                _successMessage.value = "Story published!"
+                onDone()
+            } else {
+                _statusMessage.value = res.exceptionOrNull()?.localizedMessage ?: "Failed to save story"
+            }
+        }
+    }
+
+    fun deleteProphetStory(storyId: String) {
+        viewModelScope.launch {
+            val res = adminRepository.deleteProphetStory(storyId)
+            if (res.isFailure) _statusMessage.value = res.exceptionOrNull()?.localizedMessage ?: "Delete failed"
+        }
+    }
+
     fun saveNotice(notice: NoticeItem, onDone: () -> Unit) {
         viewModelScope.launch {
             _isBusy.value = true
@@ -230,10 +260,12 @@ class AdminViewModel(
 
             val existingCatTitles = categories.value.map { it.titleEn.trim().lowercase() }.toSet()
             val existingHadithRefs = dailyHadiths.value.map { it.referenceSource.trim().lowercase() }.toSet()
+            val existingStoryNames = prophetStories.value.map { it.prophetNameEn.trim().lowercase() }.toSet()
 
             var publishedCats = 0
             var publishedQuestions = 0
             var publishedHadiths = 0
+            var publishedStories = 0
 
             IslamicKnowledgeLibrary.getCuratedBundles().forEach { bundle ->
                 val catTitleKey = bundle.category.titleEn.trim().lowercase()
@@ -258,16 +290,25 @@ class AdminViewModel(
                 }
             }
 
-            IslamicKnowledgeLibrary.getAllDailyHadiths().take(12).forEach { hadith ->
+            IslamicKnowledgeLibrary.getAllDailyHadiths().forEach { hadith ->
                 if (!existingHadithRefs.contains(hadith.referenceSource.trim().lowercase())) {
                     val hRes = adminRepository.saveDailyHadith(hadith.copy(id = "", active = true))
                     if (hRes.isSuccess) publishedHadiths++
                 }
             }
 
+            IslamicKnowledgeLibrary.getAllProphetStories().forEachIndexed { idx, story ->
+                if (!existingStoryNames.contains(story.prophetNameEn.trim().lowercase())) {
+                    val sRes = adminRepository.saveProphetStory(
+                        story.copy(id = "", orderIndex = idx.toLong(), active = true)
+                    )
+                    if (sRes.isSuccess) publishedStories++
+                }
+            }
+
             _isBusy.value = false
-            if (publishedCats > 0 || publishedQuestions > 0 || publishedHadiths > 0) {
-                _successMessage.value = "$successLabel ($publishedCats categories, $publishedQuestions questions, $publishedHadiths Hadiths)"
+            if (publishedCats > 0 || publishedQuestions > 0 || publishedHadiths > 0 || publishedStories > 0) {
+                _successMessage.value = "$successLabel ($publishedCats categories, $publishedQuestions questions, $publishedHadiths Hadiths, $publishedStories stories)"
             } else {
                 _successMessage.value = successLabel
             }
@@ -290,15 +331,52 @@ class AdminViewModel(
             if (list.isNotEmpty()) {
                 var savedCount = 0
                 list.forEach { hadith ->
-                    val saveRes = adminRepository.saveDailyHadith(hadith.copy(id = "", active = true))
+                    val saveRes = adminRepository.saveDailyHadith(
+                        hadith.copy(id = "", topic = hadith.topic.ifBlank { clean }, active = true)
+                    )
                     if (saveRes.isSuccess) savedCount++
                 }
                 _isBusy.value = false
-                if (savedCount > 0) onDone(savedCount)
-                else _statusMessage.value = "Failed to save Hadiths to Firestore."
+                if (savedCount > 0) {
+                    _successMessage.value = "Published $savedCount Hadiths to Firestore!"
+                    onDone(savedCount)
+                } else _statusMessage.value = "Failed to save Hadiths to Firestore."
             } else {
                 _isBusy.value = false
                 _statusMessage.value = gen.exceptionOrNull()?.localizedMessage ?: "Generation failed"
+            }
+        }
+    }
+
+    fun generateAndPublishProphetStory(prophetName: String, onDone: () -> Unit) {
+        val clean = prophetName.trim()
+        if (clean.isBlank() || _isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            _statusMessage.value = null
+            val curated = IslamicKnowledgeLibrary.findProphetStory(clean)
+            val gen = if (aiMuftiService.isConfigured()) {
+                aiMuftiService.generateProphetStory(clean)
+            } else {
+                curated?.let { Result.success(it) } ?: Result.failure(IllegalStateException("Gemini key not configured and no built-in story matched '$clean'."))
+            }
+            val story = gen.getOrElse { err ->
+                if (curated != null) curated
+                else {
+                    _isBusy.value = false
+                    _statusMessage.value = err.localizedMessage ?: "Story generation failed"
+                    return@launch
+                }
+            }
+            val saveRes = adminRepository.saveProphetStory(
+                story.copy(id = "", orderIndex = prophetStories.value.size.toLong(), active = true)
+            )
+            _isBusy.value = false
+            if (saveRes.isSuccess) {
+                _successMessage.value = "Published story of ${story.prophetNameEn}!"
+                onDone()
+            } else {
+                _statusMessage.value = saveRes.exceptionOrNull()?.localizedMessage ?: "Failed to save story"
             }
         }
     }

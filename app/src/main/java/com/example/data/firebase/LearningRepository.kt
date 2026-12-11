@@ -2,6 +2,7 @@ package com.example.data.firebase
 
 import com.example.data.model.DailyHadith
 import com.example.data.model.Lesson
+import com.example.data.model.ProphetStory
 import com.example.data.model.QuizCategory
 import com.example.data.model.QuizQuestion
 import com.google.firebase.auth.FirebaseAuth
@@ -93,6 +94,24 @@ class LearningRepository(
             .catch { error ->
                 val root = unwrapFirestoreThrowable(error)
                 if (auth.currentUser != null) handleFirestoreError(root, OperationType.LIST, "dailyHadiths")
+                throw root
+            }
+    }
+
+    fun observeProphetStories(includeInactive: Boolean = false): Flow<List<ProphetStory>> {
+        val query = if (includeInactive) {
+            db.collection("prophetStories")
+        } else {
+            db.collection("prophetStories").whereEqualTo("active", true)
+        }
+        return query.snapshots()
+            .map { snap ->
+                snap.toObjects(ProphetStory::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedBy { it.orderIndex }
+            }
+            .catch { error ->
+                val root = unwrapFirestoreThrowable(error)
+                if (auth.currentUser != null) handleFirestoreError(root, OperationType.LIST, "prophetStories")
                 throw root
             }
     }

@@ -90,6 +90,7 @@ fun HadithLibraryStudioView(
     val strings = LocalStrings.current
     val presetTopics = if (language == AppLanguage.BANGLA) {
         listOf(
+            strings.allHadithsTopicLabel to "ALL",
             "ঈমান ও তাওহীদ" to "Iman & Faith",
             "নামাজ ও পবিত্রতা" to "Salah & Prayer",
             "উত্তম চরিত্র (আখলাক)" to "Good Character & Akhlaq",
@@ -101,6 +102,7 @@ fun HadithLibraryStudioView(
         )
     } else {
         listOf(
+            strings.allHadithsTopicLabel to "ALL",
             "Iman & Faith" to "Iman & Faith",
             "Salah & Prayer" to "Salah & Prayer",
             "Good Character" to "Good Character & Akhlaq",
@@ -210,7 +212,11 @@ fun HadithLibraryStudioView(
                     ) {
                         Surface(shape = RoundedCornerShape(8.dp), color = EmeraldSoft) {
                             Text(
-                                text = strings.dailyHadithBadge,
+                                text = when (hadith.type) {
+                                    "AYAH" -> strings.dailyAyahBadge
+                                    "DUA" -> "Dua"
+                                    else -> strings.dailyHadithBadge
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = EmeraldDark,
@@ -319,6 +325,7 @@ fun HadithLibraryStudioView(
 @Composable
 fun ProphetStoriesStudioView(
     story: ProphetStory?,
+    availableStories: List<ProphetStory>,
     isLoading: Boolean,
     isStorySaved: Boolean,
     isGeneratingQuiz: Boolean,
@@ -329,7 +336,9 @@ fun ProphetStoriesStudioView(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
-    val prophets = if (language == AppLanguage.BANGLA) {
+    val prophets = if (availableStories.isNotEmpty()) {
+        availableStories.map { s -> s.localizedName(language) to s.prophetNameEn }
+    } else if (language == AppLanguage.BANGLA) {
         listOf(
             "আদম (আ.)" to "Prophet Adam (AS)",
             "নূহ (আ.)" to "Prophet Nuh (AS)",
@@ -359,7 +368,7 @@ fun ProphetStoriesStudioView(
         )
     }
 
-    var selectedProphetQuery by rememberSaveable { mutableStateOf(prophets.first().second) }
+    var selectedProphetQuery by rememberSaveable { mutableStateOf(prophets.firstOrNull()?.second ?: "Prophet Adam (AS)") }
     var customProphet by rememberSaveable { mutableStateOf("") }
 
     LazyColumn(

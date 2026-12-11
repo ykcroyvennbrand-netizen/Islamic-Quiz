@@ -171,6 +171,7 @@ fun VaultScreen(
                         "ALL" to strings.vaultAllFilter,
                         "HADITH" to "Hadith",
                         "AYAH" to "Ayah",
+                        "DUA" to "Dua",
                         "STORY" to "Nabi",
                         "QUIZ" to "Quiz"
                     )

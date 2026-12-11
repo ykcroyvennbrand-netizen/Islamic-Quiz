@@ -107,6 +107,7 @@ fun AiMuftiScreen(
     val savedHadithIds by viewModel.savedHadithIds.collectAsStateWithLifecycle()
 
     val prophetStory by viewModel.prophetStory.collectAsStateWithLifecycle()
+    val availableStories by viewModel.availableStories.collectAsStateWithLifecycle()
     val isLoadingStory by viewModel.isLoadingStory.collectAsStateWithLifecycle()
     val isCurrentStorySaved by viewModel.isCurrentStorySaved.collectAsStateWithLifecycle()
     val isGeneratingQuiz by viewModel.isGeneratingQuiz.collectAsStateWithLifecycle()
@@ -293,6 +294,7 @@ fun AiMuftiScreen(
                 AiMuftiMode.STORIES -> {
                     ProphetStoriesStudioView(
                         story = prophetStory,
+                        availableStories = availableStories,
                         isLoading = isLoadingStory,
                         isStorySaved = isCurrentStorySaved,
                         isGeneratingQuiz = isGeneratingQuiz,

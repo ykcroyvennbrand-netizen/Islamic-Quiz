@@ -102,10 +102,11 @@
     },
     "DailyHadith": {
       "title": "DailyHadith",
-      "description": "Daily Hadith or Quranic Ayah card.",
+      "description": "Daily Hadith, Quranic Ayah, or Dua card.",
       "type": "object",
       "properties": {
-        "type": { "type": "string", "enum": ["HADITH", "AYAH"] },
+        "type": { "type": "string", "enum": ["HADITH", "AYAH", "DUA"] },
+        "topic": { "type": "string" },
         "arabicText": { "type": "string" },
         "textEn": { "type": "string" },
         "textBn": { "type": "string" },
@@ -117,6 +118,28 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["type", "active", "createdAt", "updatedAt"]
+    },
+    "ProphetStory": {
+      "title": "ProphetStory",
+      "description": "Bilingual Prophet or Sahabi story with chapters and lessons.",
+      "type": "object",
+      "properties": {
+        "prophetNameEn": { "type": "string" },
+        "prophetNameBn": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "titleBn": { "type": "string" },
+        "summaryEn": { "type": "string" },
+        "summaryBn": { "type": "string" },
+        "primaryReference": { "type": "string" },
+        "chapters": { "type": "array" },
+        "keyLessonsEn": { "type": "array" },
+        "keyLessonsBn": { "type": "array" },
+        "orderIndex": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["prophetNameEn", "titleEn", "chapters", "orderIndex", "active", "createdAt", "updatedAt"]
     },
     "BookmarkItem": {
       "title": "BookmarkItem",
@@ -204,7 +227,8 @@
     "/categories/{categoryId}": { "schema": "QuizCategory", "description": "Quiz categories" },
     "/lessons/{lessonId}": { "schema": "Lesson", "description": "Quiz lessons" },
     "/questions/{questionId}": { "schema": "QuizQuestion", "description": "Quiz questions" },
-    "/dailyHadiths/{hadithId}": { "schema": "DailyHadith", "description": "Daily Hadith and Ayah cards" },
+    "/dailyHadiths/{hadithId}": { "schema": "DailyHadith", "description": "Daily Hadith, Ayah and Dua cards" },
+    "/prophetStories/{storyId}": { "schema": "ProphetStory", "description": "Stories of the Prophets and Sahaba" },
     "/bookmarks/{bookmarkId}": { "schema": "BookmarkItem", "description": "User Knowledge Vault bookmarks" },
     "/aiChats/{chatId}": { "schema": "AiChatSession", "description": "AI Mufti chat sessions" },
     "/aiChats/{chatId}/messages/{messageId}": { "schema": "AiChatMessage", "description": "AI Mufti chat messages" },

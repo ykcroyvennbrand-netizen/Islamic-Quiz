@@ -442,7 +442,11 @@ private fun DailyReflectionCard(
                 color = EmeraldSoft
             ) {
                 Text(
-                    text = if (hadith.type == "AYAH") strings.dailyAyahBadge else strings.dailyHadithBadge,
+                    text = when (hadith.type) {
+                        "AYAH" -> strings.dailyAyahBadge
+                        "DUA" -> "Dua"
+                        else -> strings.dailyHadithBadge
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = EmeraldDark,

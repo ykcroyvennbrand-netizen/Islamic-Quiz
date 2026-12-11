@@ -236,7 +236,25 @@ data class AppStrings(
     val signInExistingAccount: String,
     val firebaseUidLabel: String,
     val publishStarterLibrary: String,
-    val publishedStarterLibrarySuccess: String
+    val publishedStarterLibrarySuccess: String,
+    val adminStoriesTab: String,
+    val totalStoriesStat: String,
+    val addProphetStory: String,
+    val editProphetStory: String,
+    val prophetNameEnLabel: String,
+    val prophetNameBnLabel: String,
+    val summaryEnLabel: String,
+    val summaryBnLabel: String,
+    val chapterHeadingEnLabel: String,
+    val chapterHeadingBnLabel: String,
+    val chapterStoryEnLabel: String,
+    val chapterStoryBnLabel: String,
+    val addChapterButton: String,
+    val keyLessonsEnLabel: String,
+    val keyLessonsBnLabel: String,
+    val hadithTopicLabel: String,
+    val aiAdminGenerateStory: String,
+    val allHadithsTopicLabel: String
 )
 
 val LocalStrings = staticCompositionLocalOf { StringsEn }

@@ -396,6 +396,7 @@ fun DailyHadithEditorDialog(
 ) {
     val strings = LocalStrings.current
     var type by remember { mutableStateOf(initial?.type ?: "HADITH") }
+    var topic by remember { mutableStateOf(initial?.topic.orEmpty()) }
     var arabicText by remember { mutableStateOf(initial?.arabicText.orEmpty()) }
     var textEn by remember { mutableStateOf(initial?.textEn.orEmpty()) }
     var textBn by remember { mutableStateOf(initial?.textBn.orEmpty()) }
@@ -403,6 +404,16 @@ fun DailyHadithEditorDialog(
     var explanationBn by remember { mutableStateOf(initial?.explanationBn.orEmpty()) }
     var refSource by remember { mutableStateOf(initial?.referenceSource.orEmpty()) }
     var active by remember { mutableStateOf(initial?.active ?: true) }
+    val topicPresets = listOf(
+        "Iman & Faith",
+        "Salah & Prayer",
+        "Good Character & Akhlaq",
+        "Respecting Parents & Family",
+        "Charity & Zakat",
+        "Dua & Dhikr",
+        "Patience & Gratitude",
+        "Virtues of Seeking Knowledge"
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -416,7 +427,21 @@ fun DailyHadithEditorDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = type == "HADITH", onClick = { type = "HADITH" }, label = { Text("Hadith") })
                     FilterChip(selected = type == "AYAH", onClick = { type = "AYAH" }, label = { Text("Ayah") })
+                    FilterChip(selected = type == "DUA", onClick = { type = "DUA" }, label = { Text("Dua") })
                 }
+                topicPresets.chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        pair.forEach { preset ->
+                            FilterChip(
+                                selected = topic.equals(preset, ignoreCase = true),
+                                onClick = { topic = preset },
+                                label = { Text(preset, maxLines = 1) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(topic, { topic = it }, label = { Text(strings.hadithTopicLabel) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(arabicText, { arabicText = it }, label = { Text(strings.arabicTextLabel) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(textEn, { textEn = it }, label = { Text(strings.questionEnLabel) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(textBn, { textBn = it }, label = { Text(strings.questionBnLabel) }, modifier = Modifier.fillMaxWidth())
@@ -437,6 +462,7 @@ fun DailyHadithEditorDialog(
                         DailyHadith(
                             id = initial?.id.orEmpty(),
                             type = type,
+                            topic = topic.trim(),
                             arabicText = arabicText,
                             textEn = textEn,
                             textBn = textBn,
@@ -586,9 +612,11 @@ fun ManageAdminPermissionsDialog(
 fun AiAdminContentGeneratorDialog(
     canManageQuizContent: Boolean,
     canManageHadiths: Boolean,
+    canManageStories: Boolean,
     isBusy: Boolean,
     onPublishLessonQuiz: (topicEn: String, titleBn: String, iconKey: String, count: Int) -> Unit,
     onPublishHadiths: (topicEn: String, count: Int) -> Unit,
+    onPublishStory: (prophetName: String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val strings = LocalStrings.current
@@ -662,7 +690,7 @@ fun AiAdminContentGeneratorDialog(
             }
         },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(horizontalAlignment = Alignment.End) {
                 if (canManageHadiths) {
                     TextButton(
                         enabled = !isBusy && topicEn.isNotBlank(),
@@ -671,6 +699,16 @@ fun AiAdminContentGeneratorDialog(
                         }
                     ) {
                         Text(strings.aiAdminGenerateHadiths, color = EmeraldPrimary, fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (canManageStories) {
+                    TextButton(
+                        enabled = !isBusy && topicEn.isNotBlank(),
+                        onClick = {
+                            onPublishStory(topicEn)
+                        }
+                    ) {
+                        Text(strings.aiAdminGenerateStory, color = EmeraldPrimary, fontWeight = FontWeight.Bold)
                     }
                 }
                 if (canManageQuizContent) {

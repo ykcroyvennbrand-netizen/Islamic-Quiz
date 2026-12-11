@@ -130,8 +130,16 @@ class MainViewModel(
         viewModelScope.launch {
             val item = BookmarkItem(
                 userId = currentUserId,
-                titleEn = if (hadith.type == "AYAH") "Daily Quranic Ayah" else "Daily Hadith",
-                titleBn = if (hadith.type == "AYAH") "দৈনিক কুরআনের আয়াত" else "দৈনিক হাদীস",
+                titleEn = when (hadith.type) {
+                    "AYAH" -> "Daily Quranic Ayah"
+                    "DUA" -> "Daily Dua"
+                    else -> "Daily Hadith"
+                },
+                titleBn = when (hadith.type) {
+                    "AYAH" -> "দৈনিক কুরআনের আয়াত"
+                    "DUA" -> "দৈনিক দোয়া"
+                    else -> "দৈনিক হাদীস"
+                },
                 arabicText = hadith.arabicText,
                 contentEn = buildString {
                     append(hadith.textEn)
