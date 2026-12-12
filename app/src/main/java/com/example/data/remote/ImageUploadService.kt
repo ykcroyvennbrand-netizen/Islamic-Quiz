@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
+import androidx.core.graphics.scale
 import com.example.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -25,11 +26,13 @@ class ImageUploadNotConfiguredException :
     Exception("External image hosting is not configured in Secrets.")
 
 class ImageUploadService {
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
-        .writeTimeout(45, TimeUnit.SECONDS)
-        .build()
+    private val client by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(25, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
+            .writeTimeout(45, TimeUnit.SECONDS)
+            .build()
+    }
 
     fun isUploadConfigured(): Boolean {
         val customUrl = BuildConfig.IMAGE_UPLOAD_URL.trim()
@@ -64,8 +67,7 @@ class ImageUploadService {
                 val largest = max(decoded.width, decoded.height)
                 val scaled = if (largest > maxDim) {
                     val ratio = maxDim.toFloat() / largest.toFloat()
-                    Bitmap.createScaledBitmap(
-                        decoded,
+                    decoded.scale(
                         (decoded.width * ratio).roundToInt().coerceAtLeast(1),
                         (decoded.height * ratio).roundToInt().coerceAtLeast(1),
                         true

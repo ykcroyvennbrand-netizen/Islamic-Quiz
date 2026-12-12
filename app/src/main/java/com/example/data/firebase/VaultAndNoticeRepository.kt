@@ -7,7 +7,6 @@ import com.example.data.model.NoticeItem
 import com.example.data.model.NotificationItem
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.snapshots
@@ -30,7 +29,7 @@ class VaultAndNoticeRepository(
             .whereEqualTo("userId", uid)
             .snapshots()
             .map { snap ->
-                snap.toObjects(BookmarkItem::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                snap.safeToObjects(BookmarkItem::class.java)
                     .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
             }
             .catch { error ->
@@ -107,7 +106,7 @@ class VaultAndNoticeRepository(
             .whereEqualTo("active", true)
             .snapshots()
             .map { snap ->
-                snap.toObjects(NoticeItem::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                snap.safeToObjects(NoticeItem::class.java)
                     .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
             }
             .catch { error ->
@@ -120,11 +119,11 @@ class VaultAndNoticeRepository(
         val personalFlow = db.collection("notifications")
             .whereEqualTo("userId", uid)
             .snapshots()
-            .map { it.toObjects(NotificationItem::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+            .map { it.safeToObjects(NotificationItem::class.java) }
         val broadcastFlow = db.collection("notifications")
             .whereEqualTo("userId", "all")
             .snapshots()
-            .map { it.toObjects(NotificationItem::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+            .map { it.safeToObjects(NotificationItem::class.java) }
         val readBroadcastFlow = db.collection("users").document(uid)
             .collection("readNotifications")
             .snapshots()
@@ -183,7 +182,7 @@ class VaultAndNoticeRepository(
             .whereEqualTo("userId", uid)
             .snapshots()
             .map { snap ->
-                snap.toObjects(AiChatSession::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                snap.safeToObjects(AiChatSession::class.java)
                     .sortedByDescending { it.updatedAt ?: it.createdAt ?: Timestamp(0, 0) }
             }
             .catch { error ->
@@ -198,7 +197,7 @@ class VaultAndNoticeRepository(
             .whereEqualTo("userId", uid)
             .snapshots()
             .map { snap ->
-                snap.toObjects(AiChatMessage::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                snap.safeToObjects(AiChatMessage::class.java)
                     .sortedBy { it.createdAt ?: Timestamp(Long.MAX_VALUE, 0) }
             }
             .catch { error ->
@@ -249,7 +248,7 @@ class VaultAndNoticeRepository(
                 mapOf(
                     "userId" to uid,
                     "sender" to sender,
-                    "text" to text,
+                    "text" to text.take(11800),
                     "createdAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -261,6 +260,21 @@ class VaultAndNoticeRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, msgRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteAiChatSession(uid: String, chatId: String): Result<Unit> {
+        val path = "aiChats/$chatId"
+        return try {
+            check(requireUserId() == uid)
+            require(chatId.isNotBlank())
+            db.collection("aiChats").document(chatId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }

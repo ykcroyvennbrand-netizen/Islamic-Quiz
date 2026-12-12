@@ -19,10 +19,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
@@ -30,7 +31,6 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Refresh
@@ -200,7 +200,7 @@ fun LearnScreen(
                     }
                     is UiState.Error -> {
                         EmptyStateCard(
-                            icon = Icons.Rounded.MenuBook,
+                            icon = Icons.AutoMirrored.Rounded.MenuBook,
                             title = strings.dailyHadithTitle,
                             body = dailyHadithsState.message
                         )
@@ -244,7 +244,7 @@ fun LearnScreen(
                     ) {
                         AiStudioQuickCard(
                             title = strings.aiModeHadiths,
-                            icon = Icons.Rounded.MenuBook,
+                            icon = Icons.AutoMirrored.Rounded.MenuBook,
                             tint = EmeraldPrimary,
                             bg = MintTintSurface,
                             border = MintBorder,
@@ -327,7 +327,7 @@ fun LearnScreen(
                 is UiState.Error -> {
                     item(key = "cat_error") {
                         EmptyStateCard(
-                            icon = Icons.Rounded.MenuBook,
+                            icon = Icons.AutoMirrored.Rounded.MenuBook,
                             title = strings.learningPathTitle,
                             body = categoriesState.message
                         )
@@ -342,7 +342,7 @@ fun LearnScreen(
                     } else {
                         IslamicKnowledgeLibrary.getCuratedLessons()
                     }
-                    items(categories, key = { it.id }) { category ->
+                    itemsIndexed(categories, key = { idx, c -> "${c.id.ifBlank { "cat" }}_$idx" }) { _, category ->
                         val categoryLessons = remember(allLessons, category.id) {
                             allLessons.filter { it.categoryId == category.id }
                         }
@@ -444,7 +444,7 @@ private fun DailyReflectionCard(
                 Text(
                     text = when (hadith.type) {
                         "AYAH" -> strings.dailyAyahBadge
-                        "DUA" -> "Dua"
+                        "DUA" -> strings.duaBadge
                         else -> strings.dailyHadithBadge
                     },
                     style = MaterialTheme.typography.labelMedium,

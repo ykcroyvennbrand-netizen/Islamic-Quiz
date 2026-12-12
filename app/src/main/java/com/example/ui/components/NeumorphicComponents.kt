@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Explore
@@ -32,7 +33,6 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.HistoryEdu
 import androidx.compose.material.icons.rounded.Leaderboard
 import androidx.compose.material.icons.rounded.LocalFireDepartment
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Mosque
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
@@ -176,7 +176,13 @@ fun TactilePrimaryButton(
             Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text = text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -208,7 +214,7 @@ fun TactileOutlinedButton(
             containerColor = PureWhite,
             contentColor = contentColor
         ),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
         modifier = modifier
             .minimumInteractiveComponentSize()
             .graphicsLayer {
@@ -219,9 +225,14 @@ fun TactileOutlinedButton(
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
         }
-        Text(text = text, style = MaterialTheme.typography.labelLarge)
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -245,7 +256,7 @@ fun IslamicQuizTopBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -258,14 +269,14 @@ fun IslamicQuizTopBar(
                         contentDescription = strings.appName,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(34.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .border(1.dp, MintBorder, RoundedCornerShape(10.dp))
                     )
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         text = strings.appName,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = TextPrimary,
                         maxLines = 1,
@@ -275,7 +286,7 @@ fun IslamicQuizTopBar(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     // Streak pill
                     StatPill(
@@ -381,7 +392,7 @@ fun StatPill(
         border = BorderStroke(1.dp, borderColor)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
@@ -389,13 +400,14 @@ fun StatPill(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = iconTint,
-                modifier = Modifier.size(15.dp)
+                modifier = Modifier.size(14.dp)
             )
             Text(
                 text = value,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
-                color = TextPrimary
+                color = TextPrimary,
+                maxLines = 1
             )
         }
     }
@@ -463,7 +475,7 @@ fun EmptyStateCard(
 }
 
 fun categoryVectorIcon(iconName: String): ImageVector = when (iconName.lowercase()) {
-    "quran", "menu_book" -> Icons.Rounded.MenuBook
+    "quran", "menu_book" -> Icons.AutoMirrored.Rounded.MenuBook
     "hadith", "history_edu" -> Icons.Rounded.HistoryEdu
     "seerah", "mosque" -> Icons.Rounded.Mosque
     "prophets", "school" -> Icons.Rounded.School
@@ -473,7 +485,7 @@ fun categoryVectorIcon(iconName: String): ImageVector = when (iconName.lowercase
     "leaderboard" -> Icons.Rounded.Leaderboard
     "bookmark" -> Icons.Rounded.Bookmark
     "ai" -> Icons.Rounded.AutoAwesome
-    else -> Icons.Rounded.MenuBook
+    else -> Icons.AutoMirrored.Rounded.MenuBook
 }
 
 @Composable

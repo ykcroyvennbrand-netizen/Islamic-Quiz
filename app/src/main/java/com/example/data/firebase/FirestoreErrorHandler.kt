@@ -3,7 +3,9 @@ package com.example.data.firebase
 import android.util.Log
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.QuerySnapshot
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
@@ -23,7 +25,7 @@ fun handleFirestoreError(exception: Throwable, operationType: OperationType, pat
         ?: causes.firstOrNull { it !is CancellationException }
         ?: exception
 
-    val currentUser = Firebase.auth.currentUser
+    val currentUser = runCatching { Firebase.auth.currentUser }.getOrNull()
 
     val providerInfoList = currentUser?.providerData?.map { provider ->
         JSONObject().apply {
@@ -59,3 +61,15 @@ fun unwrapFirestoreThrowable(error: Throwable): Throwable {
     if (firestoreError == null && error is CancellationException) throw error
     return firestoreError ?: error
 }
+
+fun <T : Any> DocumentSnapshot.safeToObject(clazz: Class<T>): T? =
+    try {
+        if (!exists()) null
+        else toObject(clazz, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+    } catch (e: Exception) {
+        Log.w("FirestoreParse", "Skipped malformed doc ${reference.path} for ${clazz.simpleName}: ${e.message}")
+        null
+    }
+
+fun <T : Any> QuerySnapshot.safeToObjects(clazz: Class<T>): List<T> =
+    documents.mapNotNull { doc -> doc.safeToObject(clazz) }

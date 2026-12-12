@@ -200,14 +200,14 @@ fun AuthScreen(
                 )
                 Spacer(Modifier.height(24.dp))
 
-                if (infoMessage != null) {
+                infoMessage?.let { msg ->
                     TactileSurfaceCard(
                         modifier = Modifier.fillMaxWidth(),
                         containerColor = MintTintSurface,
                         borderColor = MintBorder
                     ) {
                         Text(
-                            text = infoMessage!!,
+                            text = msg,
                             style = MaterialTheme.typography.bodyMedium,
                             color = EmeraldDark
                         )
@@ -215,14 +215,14 @@ fun AuthScreen(
                     Spacer(Modifier.height(16.dp))
                 }
 
-                if (errorMessage != null) {
+                errorMessage?.let { err ->
                     TactileSurfaceCard(
                         modifier = Modifier.fillMaxWidth(),
                         containerColor = HeartSoft,
                         borderColor = HeartRed.copy(alpha = 0.4f)
                     ) {
                         Text(
-                            text = errorMessage!!,
+                            text = err,
                             style = MaterialTheme.typography.bodyMedium,
                             color = HeartRed
                         )
@@ -606,8 +606,9 @@ fun AuthScreen(
                                     infoMessage = null
                                     scope.launch {
                                         var uploadedUrl: String? = directPhotoUrl.trim().takeIf { it.startsWith("https://") }
-                                        if (selectedPhotoUri != null && imageUploadService.isUploadConfigured()) {
-                                            uploadedUrl = imageUploadService.uploadImage(context, selectedPhotoUri!!).getOrNull()
+                                        val pickedUri = selectedPhotoUri
+                                        if (pickedUri != null && imageUploadService.isUploadConfigured()) {
+                                            uploadedUrl = imageUploadService.uploadImage(context, pickedUri).getOrNull()
                                         }
                                         val res = authManager.registerOrLinkWithEmail(
                                             name = fullName,

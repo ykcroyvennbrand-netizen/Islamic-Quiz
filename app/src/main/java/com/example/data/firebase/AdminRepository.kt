@@ -11,7 +11,6 @@ import com.example.data.model.UserProfile
 import com.example.data.model.UserRole
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.snapshots
@@ -32,7 +31,7 @@ class AdminRepository(
         db.collection("users")
             .snapshots()
             .map { snap ->
-                snap.toObjects(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                snap.safeToObjects(UserProfile::class.java)
                     .sortedByDescending { it.xp }
             }
             .catch { error ->
@@ -45,7 +44,7 @@ class AdminRepository(
         db.collection("notices")
             .snapshots()
             .map { snap ->
-                snap.toObjects(NoticeItem::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                snap.safeToObjects(NoticeItem::class.java)
                     .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
             }
             .catch { error ->

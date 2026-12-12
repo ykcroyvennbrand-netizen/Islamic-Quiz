@@ -1,15 +1,21 @@
 package com.example
 
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
@@ -46,11 +52,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -102,10 +110,12 @@ import com.example.ui.viewmodel.AiMuftiViewModel
 import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.QuizViewModel
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.firestore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 private enum class MainTab(
     val selectedIcon: ImageVector,
@@ -121,7 +131,11 @@ private enum class MainTab(
 
 private sealed interface OverlayRoute {
     data object None : OverlayRoute
-    data class Quiz(val lesson: Lesson, val preloadedQuestions: List<QuizQuestion>? = null) : OverlayRoute
+    data class Quiz(
+        val lesson: Lesson,
+        val preloadedQuestions: List<QuizQuestion>? = null,
+        val fallbackQuestions: List<QuizQuestion> = emptyList()
+    ) : OverlayRoute
     data object Notifications : OverlayRoute
     data object AdminPanel : OverlayRoute
 }
@@ -129,6 +143,13 @@ private sealed interface OverlayRoute {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        runCatching {
+            if (FirebaseApp.getApps(applicationContext).isEmpty()) {
+                FirebaseApp.initializeApp(applicationContext)
+            }
+        }.onFailure { err ->
+            Log.e("MainActivity", "FirebaseApp initialization failed", err)
+        }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(PureWhite.toArgb(), PureWhite.toArgb()),
             navigationBarStyle = SystemBarStyle.light(PureWhite.toArgb(), PureWhite.toArgb())
@@ -145,31 +166,81 @@ private fun IslamicQuizRootApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val languagePrefs = remember { LanguagePreferences(context.applicationContext) }
-    val currentLanguage by languagePrefs.languageFlow.collectAsStateWithLifecycle(initialValue = AppLanguage.ENGLISH)
-    val isLanguageSelected by languagePrefs.isLanguageSelectedFlow.collectAsStateWithLifecycle(initialValue = false)
+    val firebaseServices = remember(context) {
+        runCatching {
+            if (FirebaseApp.getApps(context.applicationContext).isEmpty()) {
+                FirebaseApp.initializeApp(context.applicationContext)
+            }
+            Pair(Firebase.auth, Firebase.firestore)
+        }.onFailure { err ->
+            Log.e("MainActivity", "Failed to acquire Firebase services", err)
+        }.getOrNull()
+    }
 
-    val authManager = remember { AuthManager(Firebase.auth) }
-    val db = remember { Firebase.firestore }
-    val userRepository = remember { UserRepository(db, Firebase.auth) }
-    val learningRepository = remember { LearningRepository(db, Firebase.auth) }
-    val vaultRepository = remember { VaultAndNoticeRepository(db, Firebase.auth) }
-    val adminRepository = remember { AdminRepository(db, Firebase.auth) }
+    if (firebaseServices == null) {
+        IslamicQuizTheme(isBangla = false) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(PureWhite)
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "Islamic Quiz",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = EmeraldDark
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "Unable to initialize app services. Please restart the app or check your internet connection.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    val (firebaseAuth, db) = firebaseServices
+
+    val languagePrefs = remember { LanguagePreferences(context.applicationContext) }
+    val storedLanguage by languagePrefs.languageFlow.collectAsStateWithLifecycle(initialValue = AppLanguage.ENGLISH)
+    val storedLanguageSelected by languagePrefs.isLanguageSelectedFlow.collectAsStateWithLifecycle(initialValue = false)
+    var localLanguageOverride by remember { mutableStateOf<AppLanguage?>(null) }
+    var localLanguageConfirmed by remember { mutableStateOf(false) }
+    val currentLanguage = localLanguageOverride ?: storedLanguage
+    val isLanguageSelected = storedLanguageSelected || localLanguageConfirmed
+
+    val authManager = remember(firebaseAuth) { AuthManager(firebaseAuth) }
+    val userRepository = remember(db, firebaseAuth) { UserRepository(db, firebaseAuth) }
+    val learningRepository = remember(db, firebaseAuth) { LearningRepository(db, firebaseAuth) }
+    val vaultRepository = remember(db, firebaseAuth) { VaultAndNoticeRepository(db, firebaseAuth) }
+    val adminRepository = remember(db, firebaseAuth) { AdminRepository(db, firebaseAuth) }
     val aiMuftiService = remember { AiMuftiService() }
     val imageUploadService = remember { ImageUploadService() }
 
-    val currentUser by authManager.observeAuthState().collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+    val currentUser by authManager.observeAuthState().collectAsStateWithLifecycle(initialValue = firebaseAuth.currentUser)
 
     var showSplash by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
-        delay(900)
-        if (Firebase.auth.currentUser == null) {
-            authManager.attemptSilentGoogleSignIn(context)
+        delay(800)
+        if (firebaseAuth.currentUser == null && isLanguageSelected) {
+            withTimeoutOrNull(1_500L) {
+                runCatching { authManager.attemptSilentGoogleSignIn(context) }
+            }
         }
         showSplash = false
     }
 
     val strings = if (currentLanguage == AppLanguage.BANGLA) StringsBn else StringsEn
+    val signedInUser = currentUser
 
     IslamicQuizTheme(isBangla = currentLanguage == AppLanguage.BANGLA) {
         CompositionLocalProvider(LocalStrings provides strings) {
@@ -181,14 +252,17 @@ private fun IslamicQuizRootApp() {
                     LanguageSelectionScreen(
                         currentLanguage = currentLanguage,
                         onSelectLanguage = { lang ->
-                            scope.launch { languagePrefs.setLanguage(lang) }
+                            localLanguageOverride = lang
+                            scope.launch { languagePrefs.previewLanguage(lang) }
                         },
                         onContinue = { lang ->
+                            localLanguageOverride = lang
+                            localLanguageConfirmed = true
                             scope.launch { languagePrefs.setLanguage(lang) }
                         }
                     )
                 }
-                currentUser == null -> {
+                signedInUser == null -> {
                     AuthScreen(
                         authManager = authManager,
                         userRepository = userRepository,
@@ -196,18 +270,18 @@ private fun IslamicQuizRootApp() {
                         currentLanguage = currentLanguage,
                         onToggleLanguage = {
                             val next = if (currentLanguage == AppLanguage.ENGLISH) AppLanguage.BANGLA else AppLanguage.ENGLISH
+                            localLanguageOverride = next
                             scope.launch { languagePrefs.setLanguage(next) }
                         },
                         onAuthSuccess = {}
                     )
                 }
                 else -> {
-                    val user = currentUser!!
-                    val uid = user.uid
+                    val uid = signedInUser.uid
                     key(uid) {
                         var profileSyncError by remember(uid) { mutableStateOf<String?>(null) }
                         LaunchedEffect(uid) {
-                            userRepository.ensureUserProfile(user, currentLanguage.code)
+                            userRepository.ensureUserProfile(signedInUser, currentLanguage.code)
                                 .onFailure { err ->
                                     profileSyncError = err.localizedMessage
                                 }
@@ -218,6 +292,7 @@ private fun IslamicQuizRootApp() {
                             onDismissProfileSyncError = { profileSyncError = null },
                             currentLanguage = currentLanguage,
                             onChangeLanguage = { lang ->
+                                localLanguageOverride = lang
                                 scope.launch {
                                     languagePrefs.setLanguage(lang)
                                     userRepository.updatePreferredLanguage(uid, lang.code)
@@ -322,8 +397,9 @@ private fun AuthenticatedAppShell(
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(actionMessage) {
-        if (actionMessage != null) {
-            snackbarHostState.showSnackbar(actionMessage!!)
+        val msg = actionMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
             mainViewModel.clearActionMessage()
         }
     }
@@ -353,7 +429,8 @@ private fun AuthenticatedAppShell(
                             learningRepository = learningRepository,
                             userRepository = userRepository,
                             vaultRepository = vaultRepository,
-                            preloadedQuestions = overlay.preloadedQuestions
+                            preloadedQuestions = overlay.preloadedQuestions,
+                            fallbackQuestions = overlay.fallbackQuestions
                         )
                     }
                 }
@@ -405,11 +482,16 @@ private fun AuthenticatedAppShell(
                     onBack = { overlayRoute = OverlayRoute.None }
                 )
             } else {
-                overlayRoute = OverlayRoute.None
+                LaunchedEffect(Unit) {
+                    overlayRoute = OverlayRoute.None
+                }
             }
         }
 
         OverlayRoute.None -> {
+            BackHandler(enabled = activeTab != MainTab.LEARN) {
+                activeTab = MainTab.LEARN
+            }
             val tabTitle = { tab: MainTab ->
                 when (tab) {
                     MainTab.LEARN -> strings.navLearn
@@ -530,8 +612,11 @@ private fun AuthenticatedAppShell(
                                         language = currentLanguage,
                                         onStartLesson = { lesson ->
                                             val fallbackQuestions = IslamicKnowledgeLibrary.getQuestionsForLesson(lesson.id)
-                                                .takeIf { it.isNotEmpty() }
-                                            overlayRoute = OverlayRoute.Quiz(lesson, fallbackQuestions)
+                                            overlayRoute = OverlayRoute.Quiz(
+                                                lesson = lesson,
+                                                preloadedQuestions = null,
+                                                fallbackQuestions = fallbackQuestions
+                                            )
                                         },
                                         onBookmarkHadith = { hadith -> mainViewModel.bookmarkDailyHadith(hadith) },
                                         onAskAiMufti = { ctx ->
@@ -551,7 +636,10 @@ private fun AuthenticatedAppShell(
                                         viewModel = aiMuftiViewModel,
                                         language = currentLanguage,
                                         onLaunchAiQuiz = { lesson, questions ->
-                                            overlayRoute = OverlayRoute.Quiz(lesson, questions)
+                                            overlayRoute = OverlayRoute.Quiz(
+                                                lesson = lesson,
+                                                preloadedQuestions = questions
+                                            )
                                         }
                                     )
                                 }

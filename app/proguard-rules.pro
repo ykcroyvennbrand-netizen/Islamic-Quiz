@@ -18,5 +18,20 @@
 -keep @androidx.annotation.Keep class * { *; }
 -keep class com.example.data.model.** { *; }
 
+# Firebase Firestore & Auth reflection / serialization safety
+-keepattributes RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations
+-keep class com.google.firebase.firestore.** { *; }
+-keep class com.google.firebase.auth.** { *; }
+
+# Credential Manager & Google Identity Services
+-keep class androidx.credentials.** { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }
+
+# OkHttp & Kotlin Coroutines
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
+-keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+
 # Preserve source file and line numbers for crash stack traces
 -keepattributes SourceFile,LineNumberTable

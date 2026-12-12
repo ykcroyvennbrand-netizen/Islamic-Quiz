@@ -19,9 +19,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -31,10 +33,10 @@ import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Group
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -43,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -144,6 +147,14 @@ fun AdminPanelScreen(
     var editingAdminUser by remember { mutableStateOf<UserProfile?>(null) }
     var showAiGeneratorDialog by remember { mutableStateOf(false) }
     var userSearchQuery by remember { mutableStateOf("") }
+    var contentSearchQuery by remember { mutableStateOf("") }
+    var pendingDeleteLabel by remember { mutableStateOf<String?>(null) }
+    var pendingDeleteAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    val requestDelete: (String, () -> Unit) -> Unit = { label, action ->
+        pendingDeleteLabel = label
+        pendingDeleteAction = action
+    }
 
     Column(
         modifier = Modifier
@@ -195,7 +206,10 @@ fun AdminPanelScreen(
             items(availableTabs) { (tab, label) ->
                 FilterChip(
                     selected = selectedTab == tab,
-                    onClick = { selectedTab = tab },
+                    onClick = {
+                        selectedTab = tab
+                        contentSearchQuery = ""
+                    },
                     label = { Text(label) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = MintTintSurface,
@@ -205,7 +219,7 @@ fun AdminPanelScreen(
             }
         }
 
-        if (successMessage != null) {
+        successMessage?.let { msg ->
             TactileSurfaceCard(
                 containerColor = MintTintSurface,
                 borderColor = MintBorder,
@@ -215,11 +229,11 @@ fun AdminPanelScreen(
                     .padding(horizontal = 16.dp, vertical = 6.dp),
                 onClick = { adminViewModel.clearStatus() }
             ) {
-                Text(successMessage!!, style = MaterialTheme.typography.bodySmall, color = EmeraldDark)
+                Text(msg, style = MaterialTheme.typography.bodySmall, color = EmeraldDark)
             }
         }
 
-        if (statusMessage != null) {
+        statusMessage?.let { err ->
             TactileSurfaceCard(
                 containerColor = HeartSoft,
                 borderColor = HeartRed.copy(alpha = 0.4f),
@@ -229,7 +243,7 @@ fun AdminPanelScreen(
                     .padding(horizontal = 16.dp, vertical = 6.dp),
                 onClick = { adminViewModel.clearStatus() }
             ) {
-                Text(statusMessage!!, style = MaterialTheme.typography.bodySmall, color = HeartRed)
+                Text(err, style = MaterialTheme.typography.bodySmall, color = HeartRed)
             }
         }
 
@@ -277,7 +291,7 @@ fun AdminPanelScreen(
                             ) {
                                 TactilePrimaryButton(
                                     text = if (isBusy) strings.loadingLabel else strings.publishStarterLibrary,
-                                    icon = Icons.Rounded.MenuBook,
+                                    icon = Icons.AutoMirrored.Rounded.MenuBook,
                                     enabled = !isBusy,
                                     modifier = Modifier.fillMaxWidth(),
                                     testTag = "admin_publish_starter_button",
@@ -301,7 +315,7 @@ fun AdminPanelScreen(
                             if (currentUserProfile.hasPermission(AdminPermission.MANAGE_HADITHS)) {
                                 TactilePrimaryButton(
                                     strings.addDailyHadith,
-                                    icon = Icons.Rounded.MenuBook,
+                                    icon = Icons.AutoMirrored.Rounded.MenuBook,
                                     modifier = Modifier.fillMaxWidth(),
                                     testTag = "admin_quick_add_hadith",
                                     onClick = { editingHadith = null; showHadithDialog = true }
@@ -341,12 +355,23 @@ fun AdminPanelScreen(
                     item {
                         TactilePrimaryButton(strings.addCategory, icon = Icons.Rounded.Add, modifier = Modifier.fillMaxWidth(), onClick = { editingCategory = null; showCategoryDialog = true })
                     }
-                    items(categories, key = { it.id }) { cat ->
+                    item {
+                        AdminContentSearchBar(
+                            query = contentSearchQuery,
+                            onQueryChange = { contentSearchQuery = it },
+                            placeholder = strings.searchContentPlaceholder
+                        )
+                    }
+                    val q = contentSearchQuery.trim().lowercase()
+                    val filteredCategories = categories.filter { c ->
+                        q.isBlank() || c.titleEn.lowercase().contains(q) || c.titleBn.lowercase().contains(q)
+                    }
+                    itemsIndexed(filteredCategories, key = { idx, c -> "cat_${c.id.ifBlank { "c" }}_$idx" }) { _, cat ->
                         AdminItemRow(
                             title = cat.localizedTitle(language),
                             subtitle = "${strings.orderIndexLabel}: ${cat.orderIndex} • ${if (cat.active) strings.activeLabel else "Hidden"}",
                             onEdit = { editingCategory = cat; showCategoryDialog = true },
-                            onDelete = { adminViewModel.deleteCategory(cat.id) }
+                            onDelete = { requestDelete(cat.localizedTitle(language)) { adminViewModel.deleteCategory(cat.id) } }
                         )
                     }
                 }
@@ -355,12 +380,23 @@ fun AdminPanelScreen(
                     item {
                         TactilePrimaryButton(strings.addLesson, icon = Icons.Rounded.Add, modifier = Modifier.fillMaxWidth(), onClick = { editingLesson = null; showLessonDialog = true })
                     }
-                    items(lessons, key = { it.id }) { lesson ->
+                    item {
+                        AdminContentSearchBar(
+                            query = contentSearchQuery,
+                            onQueryChange = { contentSearchQuery = it },
+                            placeholder = strings.searchContentPlaceholder
+                        )
+                    }
+                    val q = contentSearchQuery.trim().lowercase()
+                    val filteredLessons = lessons.filter { l ->
+                        q.isBlank() || l.titleEn.lowercase().contains(q) || l.titleBn.lowercase().contains(q)
+                    }
+                    itemsIndexed(filteredLessons, key = { idx, l -> "lesson_${l.id.ifBlank { "l" }}_$idx" }) { _, lesson ->
                         AdminItemRow(
                             title = lesson.localizedTitle(language),
                             subtitle = "${strings.levelLabel} ${lesson.levelNumber} • +${lesson.xpReward} XP • ${if (lesson.published) strings.publishedLabel else "Draft"}",
                             onEdit = { editingLesson = lesson; showLessonDialog = true },
-                            onDelete = { adminViewModel.deleteLesson(lesson.id) }
+                            onDelete = { requestDelete(lesson.localizedTitle(language)) { adminViewModel.deleteLesson(lesson.id) } }
                         )
                     }
                 }
@@ -369,12 +405,25 @@ fun AdminPanelScreen(
                     item {
                         TactilePrimaryButton(strings.addQuestion, icon = Icons.Rounded.Add, modifier = Modifier.fillMaxWidth(), onClick = { editingQuestion = null; showQuestionDialog = true })
                     }
-                    items(questions, key = { it.id }) { q ->
+                    item {
+                        AdminContentSearchBar(
+                            query = contentSearchQuery,
+                            onQueryChange = { contentSearchQuery = it },
+                            placeholder = strings.searchContentPlaceholder
+                        )
+                    }
+                    val query = contentSearchQuery.trim().lowercase()
+                    val filteredQuestions = questions.filter { item ->
+                        query.isBlank() || item.questionEn.lowercase().contains(query) ||
+                            item.questionBn.lowercase().contains(query) ||
+                            item.referenceSource.lowercase().contains(query)
+                    }
+                    itemsIndexed(filteredQuestions, key = { idx, item -> "q_${item.id.ifBlank { "q" }}_$idx" }) { _, q ->
                         AdminItemRow(
                             title = q.localizedQuestion(language),
                             subtitle = "${q.type} • ${q.referenceSource.ifBlank { "No reference" }}",
                             onEdit = { editingQuestion = q; showQuestionDialog = true },
-                            onDelete = { adminViewModel.deleteQuestion(q.id) }
+                            onDelete = { requestDelete(q.localizedQuestion(language)) { adminViewModel.deleteQuestion(q.id) } }
                         )
                     }
                 }
@@ -383,13 +432,27 @@ fun AdminPanelScreen(
                     item {
                         TactilePrimaryButton(strings.addDailyHadith, icon = Icons.Rounded.Add, modifier = Modifier.fillMaxWidth(), onClick = { editingHadith = null; showHadithDialog = true })
                     }
-                    items(hadiths, key = { it.id }) { h ->
+                    item {
+                        AdminContentSearchBar(
+                            query = contentSearchQuery,
+                            onQueryChange = { contentSearchQuery = it },
+                            placeholder = strings.searchContentPlaceholder
+                        )
+                    }
+                    val q = contentSearchQuery.trim().lowercase()
+                    val filteredHadiths = hadiths.filter { h ->
+                        q.isBlank() || h.textEn.lowercase().contains(q) ||
+                            h.textBn.lowercase().contains(q) ||
+                            h.topic.lowercase().contains(q) ||
+                            h.referenceSource.lowercase().contains(q)
+                    }
+                    itemsIndexed(filteredHadiths, key = { idx, h -> "h_${h.id.ifBlank { "h" }}_$idx" }) { _, h ->
                         val topicTag = if (h.topic.isNotBlank()) " • ${h.topic}" else ""
                         AdminItemRow(
                             title = h.localizedText(language),
                             subtitle = "${h.type}$topicTag • ${h.referenceSource}",
                             onEdit = { editingHadith = h; showHadithDialog = true },
-                            onDelete = { adminViewModel.deleteDailyHadith(h.id) }
+                            onDelete = { requestDelete(h.localizedText(language).take(80)) { adminViewModel.deleteDailyHadith(h.id) } }
                         )
                     }
                 }
@@ -404,12 +467,27 @@ fun AdminPanelScreen(
                             onClick = { editingStory = null; showStoryDialog = true }
                         )
                     }
-                    items(stories, key = { it.id }) { s ->
+                    item {
+                        AdminContentSearchBar(
+                            query = contentSearchQuery,
+                            onQueryChange = { contentSearchQuery = it },
+                            placeholder = strings.searchContentPlaceholder
+                        )
+                    }
+                    val q = contentSearchQuery.trim().lowercase()
+                    val filteredStories = stories.filter { s ->
+                        q.isBlank() || s.prophetNameEn.lowercase().contains(q) ||
+                            s.prophetNameBn.lowercase().contains(q) ||
+                            s.titleEn.lowercase().contains(q) ||
+                            s.titleBn.lowercase().contains(q)
+                    }
+                    itemsIndexed(filteredStories, key = { idx, s -> "s_${s.id.ifBlank { "s" }}_$idx" }) { _, s ->
+                        val label = "${s.localizedName(language)}: ${s.localizedTitle(language)}"
                         AdminItemRow(
-                            title = "${s.localizedName(language)}: ${s.localizedTitle(language)}",
+                            title = label,
                             subtitle = "${s.chapters.size} chapters • ${s.primaryReference.ifBlank { "Quran & Sunnah" }}",
                             onEdit = { editingStory = s; showStoryDialog = true },
-                            onDelete = { adminViewModel.deleteProphetStory(s.id) }
+                            onDelete = { requestDelete(label) { adminViewModel.deleteProphetStory(s.id) } }
                         )
                     }
                 }
@@ -418,12 +496,25 @@ fun AdminPanelScreen(
                     item {
                         TactilePrimaryButton(strings.createNotice, icon = Icons.Rounded.Add, modifier = Modifier.fillMaxWidth(), onClick = { editingNotice = null; showNoticeDialog = true })
                     }
-                    items(notices, key = { it.id }) { n ->
+                    item {
+                        AdminContentSearchBar(
+                            query = contentSearchQuery,
+                            onQueryChange = { contentSearchQuery = it },
+                            placeholder = strings.searchContentPlaceholder
+                        )
+                    }
+                    val q = contentSearchQuery.trim().lowercase()
+                    val filteredNotices = notices.filter { n ->
+                        q.isBlank() || n.titleEn.lowercase().contains(q) ||
+                            n.titleBn.lowercase().contains(q) ||
+                            n.bodyEn.lowercase().contains(q)
+                    }
+                    itemsIndexed(filteredNotices, key = { idx, n -> "n_${n.id.ifBlank { "n" }}_$idx" }) { _, n ->
                         AdminItemRow(
                             title = n.localizedTitle(language),
                             subtitle = "${n.type} • ${if (n.active) strings.activeLabel else "Inactive"}",
                             onEdit = { editingNotice = n; showNoticeDialog = true },
-                            onDelete = { adminViewModel.deleteNotice(n.id) }
+                            onDelete = { requestDelete(n.localizedTitle(language)) { adminViewModel.deleteNotice(n.id) } }
                         )
                     }
                 }
@@ -458,7 +549,7 @@ fun AdminPanelScreen(
                             )
                         }
                     } else {
-                        items(filteredUsers, key = { it.uid }) { user ->
+                        itemsIndexed(filteredUsers, key = { idx, u -> "u_${u.uid.ifBlank { "u" }}_$idx" }) { _, user ->
                             TactileSurfaceCard(
                                 containerColor = if (user.resolvedRole == UserRole.ADMIN) MintTintSurface else SoftSurface,
                                 borderColor = if (user.resolvedRole == UserRole.ADMIN) EmeraldPrimary else SubtleBorder,
@@ -512,8 +603,8 @@ fun AdminPanelScreen(
     if (showNoticeDialog) {
         NoticeEditorDialog(editingNotice, adminViewModel) { showNoticeDialog = false }
     }
-    if (editingAdminUser != null) {
-        ManageAdminPermissionsDialog(editingAdminUser!!, adminViewModel) { editingAdminUser = null }
+    editingAdminUser?.let { targetUser ->
+        ManageAdminPermissionsDialog(targetUser, adminViewModel) { editingAdminUser = null }
     }
     if (showAiGeneratorDialog) {
         val canQuiz = currentUserProfile.hasPermission(AdminPermission.MANAGE_CATEGORIES) &&
@@ -545,6 +636,67 @@ fun AdminPanelScreen(
             onDismiss = { showAiGeneratorDialog = false }
         )
     }
+
+    if (pendingDeleteAction != null) {
+        AlertDialog(
+            onDismissRequest = {
+                pendingDeleteAction = null
+                pendingDeleteLabel = null
+            },
+            containerColor = PureWhite,
+            title = { Text(strings.confirmDeleteTitle, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = buildString {
+                        append(strings.confirmDeleteMessage)
+                        if (!pendingDeleteLabel.isNullOrBlank()) {
+                            append("\n\n")
+                            append(pendingDeleteLabel)
+                        }
+                    },
+                    color = TextSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeleteAction?.invoke()
+                        pendingDeleteAction = null
+                        pendingDeleteLabel = null
+                    }
+                ) {
+                    Text(strings.deleteButton, color = HeartRed, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeleteAction = null
+                        pendingDeleteLabel = null
+                    }
+                ) {
+                    Text(strings.cancelButton)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun AdminContentSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String
+) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        placeholder = { Text(placeholder) },
+        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+        singleLine = true,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 @Composable

@@ -9,22 +9,15 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 
 val PlusJakartaSansFamily = FontFamily(
-    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
-    Font(R.font.plus_jakarta_sans, FontWeight.Medium),
-    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
-    Font(R.font.plus_jakarta_sans, FontWeight.Bold)
+    Font(R.font.plus_jakarta_sans, FontWeight.Normal)
 )
 
 val NotoSansBengaliFamily = FontFamily(
-    Font(R.font.noto_sans_bengali, FontWeight.Normal),
-    Font(R.font.noto_sans_bengali, FontWeight.Medium),
-    Font(R.font.noto_sans_bengali, FontWeight.SemiBold),
-    Font(R.font.noto_sans_bengali, FontWeight.Bold)
+    Font(R.font.noto_sans_bengali, FontWeight.Normal)
 )
 
 val ArabicFontFamily = FontFamily(
-    Font(R.font.amiri, FontWeight.Normal),
-    Font(R.font.amiri, FontWeight.Bold)
+    Font(R.font.amiri, FontWeight.Normal)
 )
 
 fun appTypography(isBangla: Boolean): Typography {

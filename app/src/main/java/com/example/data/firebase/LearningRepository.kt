@@ -6,7 +6,6 @@ import com.example.data.model.ProphetStory
 import com.example.data.model.QuizCategory
 import com.example.data.model.QuizQuestion
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.flow.Flow
@@ -25,7 +24,7 @@ class LearningRepository(
         }
         return query.snapshots()
             .map { snap ->
-                snap.toObjects(QuizCategory::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                snap.safeToObjects(QuizCategory::class.java)
                     .sortedBy { it.orderIndex }
             }
             .catch { error ->
@@ -43,7 +42,7 @@ class LearningRepository(
         }
         return query.snapshots()
             .map { snap ->
-                snap.toObjects(Lesson::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                snap.safeToObjects(Lesson::class.java)
                     .sortedWith(compareBy<Lesson> { it.levelNumber }.thenBy { it.orderIndex })
             }
             .catch { error ->
@@ -58,7 +57,7 @@ class LearningRepository(
             .whereEqualTo("lessonId", lessonId)
             .snapshots()
             .map { snap ->
-                snap.toObjects(QuizQuestion::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                snap.safeToObjects(QuizQuestion::class.java)
                     .sortedBy { it.orderIndex }
             }
             .catch { error ->
@@ -71,7 +70,7 @@ class LearningRepository(
         db.collection("questions")
             .snapshots()
             .map { snap ->
-                snap.toObjects(QuizQuestion::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                snap.safeToObjects(QuizQuestion::class.java)
                     .sortedBy { it.orderIndex }
             }
             .catch { error ->
@@ -88,7 +87,7 @@ class LearningRepository(
         }
         return query.snapshots()
             .map { snap ->
-                snap.toObjects(DailyHadith::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                snap.safeToObjects(DailyHadith::class.java)
                     .sortedByDescending { it.createdAt?.seconds ?: 0L }
             }
             .catch { error ->
@@ -106,7 +105,7 @@ class LearningRepository(
         }
         return query.snapshots()
             .map { snap ->
-                snap.toObjects(ProphetStory::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                snap.safeToObjects(ProphetStory::class.java)
                     .sortedBy { it.orderIndex }
             }
             .catch { error ->

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -85,6 +86,7 @@ fun VaultScreen(
     var selectedFilter by remember { mutableStateOf("ALL") }
     var editingBookmark by remember { mutableStateOf<BookmarkItem?>(null) }
     var noteDraft by remember { mutableStateOf("") }
+    var pendingDeleteBookmark by remember { mutableStateOf<BookmarkItem?>(null) }
 
     Box(
         modifier = modifier
@@ -169,11 +171,11 @@ fun VaultScreen(
 
                     val filters = listOf(
                         "ALL" to strings.vaultAllFilter,
-                        "HADITH" to "Hadith",
-                        "AYAH" to "Ayah",
-                        "DUA" to "Dua",
-                        "STORY" to "Nabi",
-                        "QUIZ" to "Quiz"
+                        "HADITH" to strings.dailyHadithBadge,
+                        "AYAH" to strings.dailyAyahBadge,
+                        "DUA" to strings.duaBadge,
+                        "STORY" to strings.aiModeStories,
+                        "QUIZ" to if (language == AppLanguage.BANGLA) "কুইজ" else "Quiz"
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(filters) { (key, label) ->
@@ -234,7 +236,7 @@ fun VaultScreen(
                             )
                         }
                     } else {
-                        items(filtered, key = { it.id }) { item ->
+                        itemsIndexed(filtered, key = { idx, item -> "${item.id.ifBlank { "bm" }}_$idx" }) { _, item ->
                             BookmarkCard(
                                 item = item,
                                 language = language,
@@ -242,7 +244,7 @@ fun VaultScreen(
                                     editingBookmark = item
                                     noteDraft = item.note
                                 },
-                                onDelete = { onDeleteBookmark(item.id) },
+                                onDelete = { pendingDeleteBookmark = item },
                                 onAskAiMufti = {
                                     onAskAiMufti(
                                         AiMuftiContext(
@@ -261,7 +263,7 @@ fun VaultScreen(
         }
     }
 
-    if (editingBookmark != null) {
+    editingBookmark?.let { target ->
         AlertDialog(
             onDismissRequest = { editingBookmark = null },
             containerColor = PureWhite,
@@ -279,7 +281,7 @@ fun VaultScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        onUpdateNote(editingBookmark!!.id, noteDraft)
+                        onUpdateNote(target.id, noteDraft)
                         editingBookmark = null
                     }
                 ) {
@@ -288,6 +290,30 @@ fun VaultScreen(
             },
             dismissButton = {
                 TextButton(onClick = { editingBookmark = null }) {
+                    Text(strings.cancelButton)
+                }
+            }
+        )
+    }
+
+    pendingDeleteBookmark?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteBookmark = null },
+            containerColor = PureWhite,
+            title = { Text(strings.confirmDeleteTitle, fontWeight = FontWeight.Bold) },
+            text = { Text(strings.confirmDeleteMessage, color = TextSecondary) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteBookmark(target.id)
+                        pendingDeleteBookmark = null
+                    }
+                ) {
+                    Text(strings.deleteButton, color = HeartRed, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteBookmark = null }) {
                     Text(strings.cancelButton)
                 }
             }
@@ -318,7 +344,14 @@ private fun BookmarkCard(
                 color = EmeraldSoft
             ) {
                 Text(
-                    text = item.sourceType,
+                    text = when (item.sourceType) {
+                        "HADITH" -> strings.dailyHadithBadge
+                        "AYAH" -> strings.dailyAyahBadge
+                        "DUA" -> strings.duaBadge
+                        "STORY" -> strings.aiModeStories
+                        "QUIZ" -> if (language == AppLanguage.BANGLA) "কুইজ" else "Quiz"
+                        else -> item.sourceType
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = EmeraldDark,
@@ -384,22 +417,22 @@ private fun BookmarkCard(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TactileOutlinedButton(
-                    text = strings.addNoteLabel,
-                    icon = Icons.Rounded.EditNote,
-                    onClick = onEditNote
-                )
-                TactileOutlinedButton(
-                    text = strings.askAiMufti,
-                    icon = Icons.Rounded.AutoAwesome,
-                    borderColor = GoldAccent,
-                    contentColor = GoldAccent,
-                    onClick = onAskAiMufti
-                )
-            }
+            TactileOutlinedButton(
+                text = strings.addNoteLabel,
+                icon = Icons.Rounded.EditNote,
+                onClick = onEditNote,
+                modifier = Modifier.weight(1f)
+            )
+            TactileOutlinedButton(
+                text = strings.askAiMufti,
+                icon = Icons.Rounded.AutoAwesome,
+                borderColor = GoldAccent,
+                contentColor = GoldAccent,
+                onClick = onAskAiMufti,
+                modifier = Modifier.weight(1f)
+            )
             IconButton(onClick = onDelete) {
                 Icon(
                     Icons.Rounded.DeleteOutline,

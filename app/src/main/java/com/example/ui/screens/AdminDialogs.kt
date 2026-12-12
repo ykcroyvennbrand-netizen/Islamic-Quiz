@@ -54,6 +54,7 @@ import com.example.localization.AppLanguage
 import com.example.localization.LocalStrings
 import com.example.ui.components.TactileOutlinedButton
 import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.HeartRed
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.TextSecondary
 import com.example.ui.viewmodel.AdminViewModel
@@ -74,6 +75,7 @@ fun CategoryEditorDialog(
     var iconUrl by remember { mutableStateOf(initial?.iconUrl.orEmpty()) }
     var orderIndex by remember { mutableStateOf((initial?.orderIndex ?: 0L).toString()) }
     var active by remember { mutableStateOf(initial?.active ?: true) }
+    var validationError by remember { mutableStateOf<String?>(null) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null && adminViewModel.isImageHostingConfigured()) {
@@ -116,12 +118,19 @@ fun CategoryEditorDialog(
                     Text(strings.activeLabel)
                     Switch(checked = active, onCheckedChange = { active = it })
                 }
+                validationError?.let { err ->
+                    Text(err, style = MaterialTheme.typography.bodySmall, color = HeartRed)
+                }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
-                    if (titleEn.isBlank() && titleBn.isBlank()) return@TextButton
+                    if (titleEn.isBlank() && titleBn.isBlank()) {
+                        validationError = strings.validationRequiredField
+                        return@TextButton
+                    }
+                    validationError = null
                     adminViewModel.saveCategory(
                         QuizCategory(
                             id = initial?.id.orEmpty(),
@@ -167,6 +176,7 @@ fun LessonEditorDialog(
     var xpReward by remember { mutableStateOf((initial?.xpReward ?: 20L).toString()) }
     var orderIndex by remember { mutableStateOf((initial?.orderIndex ?: 0L).toString()) }
     var published by remember { mutableStateOf(initial?.published ?: true) }
+    var validationError by remember { mutableStateOf<String?>(null) }
 
     val selectedCatName = categories.firstOrNull { it.id == categoryId }?.localizedTitle(language) ?: ""
 
@@ -213,12 +223,19 @@ fun LessonEditorDialog(
                     Text(strings.publishedLabel)
                     Switch(checked = published, onCheckedChange = { published = it })
                 }
+                validationError?.let { err ->
+                    Text(err, style = MaterialTheme.typography.bodySmall, color = HeartRed)
+                }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
-                    if (categoryId.isBlank() || (titleEn.isBlank() && titleBn.isBlank())) return@TextButton
+                    if (categoryId.isBlank() || (titleEn.isBlank() && titleBn.isBlank())) {
+                        validationError = strings.validationRequiredField
+                        return@TextButton
+                    }
+                    validationError = null
                     adminViewModel.saveLesson(
                         Lesson(
                             id = initial?.id.orEmpty(),
@@ -272,6 +289,7 @@ fun QuestionEditorDialog(
     var refTextEn by remember { mutableStateOf(initial?.referenceTextEn.orEmpty()) }
     var refTextBn by remember { mutableStateOf(initial?.referenceTextBn.orEmpty()) }
     var orderIndex by remember { mutableStateOf((initial?.orderIndex ?: 0L).toString()) }
+    var validationError by remember { mutableStateOf<String?>(null) }
 
     val selectedLesson = lessons.firstOrNull { it.id == lessonId }
 
@@ -346,12 +364,19 @@ fun QuestionEditorDialog(
                 OutlinedTextField(refTextEn, { refTextEn = it }, label = { Text(strings.referenceTextEnLabel) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(refTextBn, { refTextBn = it }, label = { Text(strings.referenceTextBnLabel) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(orderIndex, { orderIndex = it }, label = { Text(strings.orderIndexLabel) }, modifier = Modifier.fillMaxWidth())
+                validationError?.let { err ->
+                    Text(err, style = MaterialTheme.typography.bodySmall, color = HeartRed)
+                }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
-                    if (lessonId.isBlank() || (questionEn.isBlank() && questionBn.isBlank())) return@TextButton
+                    if (lessonId.isBlank() || (questionEn.isBlank() && questionBn.isBlank())) {
+                        validationError = strings.validationRequiredField
+                        return@TextButton
+                    }
+                    validationError = null
                     val optEn = optionsEnCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
                     val optBn = optionsBnCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
                     adminViewModel.saveQuestion(
@@ -404,6 +429,7 @@ fun DailyHadithEditorDialog(
     var explanationBn by remember { mutableStateOf(initial?.explanationBn.orEmpty()) }
     var refSource by remember { mutableStateOf(initial?.referenceSource.orEmpty()) }
     var active by remember { mutableStateOf(initial?.active ?: true) }
+    var validationError by remember { mutableStateOf<String?>(null) }
     val topicPresets = listOf(
         "Iman & Faith",
         "Salah & Prayer",
@@ -452,12 +478,19 @@ fun DailyHadithEditorDialog(
                     Text(strings.activeLabel)
                     Switch(checked = active, onCheckedChange = { active = it })
                 }
+                validationError?.let { err ->
+                    Text(err, style = MaterialTheme.typography.bodySmall, color = HeartRed)
+                }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
-                    if (textEn.isBlank() && textBn.isBlank()) return@TextButton
+                    if (textEn.isBlank() && textBn.isBlank()) {
+                        validationError = strings.validationRequiredField
+                        return@TextButton
+                    }
+                    validationError = null
                     adminViewModel.saveDailyHadith(
                         DailyHadith(
                             id = initial?.id.orEmpty(),
@@ -495,6 +528,7 @@ fun NoticeEditorDialog(
     var bodyEn by remember { mutableStateOf(initial?.bodyEn.orEmpty()) }
     var bodyBn by remember { mutableStateOf(initial?.bodyBn.orEmpty()) }
     var active by remember { mutableStateOf(initial?.active ?: true) }
+    var validationError by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -518,12 +552,19 @@ fun NoticeEditorDialog(
                     Text(strings.activeLabel)
                     Switch(checked = active, onCheckedChange = { active = it })
                 }
+                validationError?.let { err ->
+                    Text(err, style = MaterialTheme.typography.bodySmall, color = HeartRed)
+                }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
-                    if (titleEn.isBlank() && titleBn.isBlank()) return@TextButton
+                    if (titleEn.isBlank() && titleBn.isBlank()) {
+                        validationError = strings.validationRequiredField
+                        return@TextButton
+                    }
+                    validationError = null
                     adminViewModel.saveNotice(
                         NoticeItem(
                             id = initial?.id.orEmpty(),

@@ -3,11 +3,13 @@ package com.example.data.firebase
 import android.app.Activity
 import android.content.Context
 import android.util.Log
+import androidx.core.net.toUri
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -79,11 +81,14 @@ class AuthManager(private val auth: FirebaseAuth = Firebase.auth) {
         } catch (e: GetCredentialCancellationException) {
             Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
             GoogleSignInResult.Cancelled
+        } catch (e: NoCredentialException) {
+            Log.w(TAG, "No Google account available on device: ${e.message}", e)
+            GoogleSignInResult.Error("No Google account found on this device. Add a Google account or sign in with email.")
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "Google Sign-In failed", e)
-            GoogleSignInResult.Error(e.localizedMessage ?: "Google Sign-In failed.")
+        } catch (t: Throwable) {
+            Log.e(TAG, "Google Sign-In failed", t)
+            GoogleSignInResult.Error(t.localizedMessage ?: "Google Sign-In failed.")
         }
     }
 
@@ -102,7 +107,8 @@ class AuthManager(private val auth: FirebaseAuth = Firebase.auth) {
                 .setAutoSelectEnabled(true)
                 .build()
             val request = GetCredentialRequest.Builder().addCredentialOption(googleIdOption).build()
-            val cred = credentialManager.getCredential(context, request).credential
+            val activityContext = context as? Activity ?: context
+            val cred = credentialManager.getCredential(activityContext, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 val res = auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
@@ -110,9 +116,14 @@ class AuthManager(private val auth: FirebaseAuth = Firebase.auth) {
             } else {
                 null
             }
+        } catch (_: NoCredentialException) {
+            null
+        } catch (_: GetCredentialCancellationException) {
+            null
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (t: Throwable) {
+            Log.w(TAG, "Silent Google Sign-In skipped: ${t.message}")
             null
         }
     }
@@ -181,7 +192,7 @@ class AuthManager(private val auth: FirebaseAuth = Firebase.auth) {
         val profileUpdates = userProfileChangeRequest {
             displayName = name.trim()
             if (!photoUrl.isNullOrBlank()) {
-                photoUri = android.net.Uri.parse(photoUrl.trim())
+                photoUri = photoUrl.trim().toUri()
             }
         }
         user.updateProfile(profileUpdates).await()
@@ -232,8 +243,8 @@ class AuthManager(private val auth: FirebaseAuth = Firebase.auth) {
         withContext(NonCancellable) {
             try {
                 CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to clear credential state: ${e.message}")
+            } catch (t: Throwable) {
+                Log.w(TAG, "Failed to clear credential state: ${t.message}")
             } finally {
                 auth.signOut()
             }

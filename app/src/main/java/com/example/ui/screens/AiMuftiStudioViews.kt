@@ -17,15 +17,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Refresh
@@ -160,7 +161,7 @@ fun HadithLibraryStudioView(
                 Spacer(Modifier.height(10.dp))
                 TactilePrimaryButton(
                     text = if (isLoading) strings.aiGeneratingKnowledge else strings.aiGetHadithsButton,
-                    icon = Icons.Rounded.MenuBook,
+                    icon = Icons.AutoMirrored.Rounded.MenuBook,
                     enabled = !isLoading,
                     modifier = Modifier.fillMaxWidth(),
                     testTag = "ai_get_hadiths_button",
@@ -192,13 +193,13 @@ fun HadithLibraryStudioView(
         } else if (hadiths.isEmpty()) {
             item(key = "hadith_empty") {
                 EmptyStateCard(
-                    icon = Icons.Rounded.MenuBook,
+                    icon = Icons.AutoMirrored.Rounded.MenuBook,
                     title = strings.aiModeHadiths,
                     body = strings.aiHadithsEmptyHint
                 )
             }
         } else {
-            items(hadiths, key = { it.id }) { hadith ->
+            itemsIndexed(hadiths, key = { idx, h -> "${h.id.ifBlank { "hadith" }}_$idx" }) { _, hadith ->
                 val isSaved = savedIds.contains(hadith.id)
                 TactileSurfaceCard(
                     containerColor = SoftSurface,
@@ -214,7 +215,7 @@ fun HadithLibraryStudioView(
                             Text(
                                 text = when (hadith.type) {
                                     "AYAH" -> strings.dailyAyahBadge
-                                    "DUA" -> "Dua"
+                                    "DUA" -> strings.duaBadge
                                     else -> strings.dailyHadithBadge
                                 },
                                 style = MaterialTheme.typography.labelSmall,
@@ -390,8 +391,12 @@ fun ProphetStoriesStudioView(
                 Spacer(Modifier.height(10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(prophets) { (label, query) ->
+                        val isChipSelected = customProphet.isBlank() && (
+                            story?.prophetNameEn.equals(query, ignoreCase = true) ||
+                                (story == null && selectedProphetQuery.equals(query, ignoreCase = true))
+                            )
                         FilterChip(
-                            selected = selectedProphetQuery == query && customProphet.isBlank(),
+                            selected = isChipSelected,
                             onClick = {
                                 selectedProphetQuery = query
                                 customProphet = ""

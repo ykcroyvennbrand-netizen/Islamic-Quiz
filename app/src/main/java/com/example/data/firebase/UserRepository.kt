@@ -8,7 +8,6 @@ import com.example.data.model.UserProfile
 import com.example.data.model.UserRole
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
@@ -38,8 +37,7 @@ class UserRepository(
         db.collection("users").document(uid)
             .snapshots()
             .map { snapshot ->
-                if (!snapshot.exists()) null
-                else snapshot.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                snapshot.safeToObject(UserProfile::class.java)
             }
             .catch { error ->
                 val root = unwrapFirestoreThrowable(error)
@@ -98,11 +96,11 @@ class UserRepository(
                 docRef.set(payload).await()
                 syncLeaderboardEntry(user.uid, resolvedName, resolvedPhoto, 0L, 0L, 0L)
                 val created = docRef.get().await()
-                    .toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .safeToObject(UserProfile::class.java)
                     ?: UserProfile(uid = user.uid, name = resolvedName, role = initialRole)
                 Result.success(created)
             } else {
-                val existing = snap.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                val existing = snap.safeToObject(UserProfile::class.java)
                     ?: UserProfile(uid = user.uid)
                 val updates = mutableMapOf<String, Any>()
                 if (!user.isAnonymous && existing.role == UserRole.GUEST.key) {
@@ -118,10 +116,11 @@ class UserRepository(
                 if (resolvedEmail.isNotBlank() && existing.email.isBlank()) {
                     updates["email"] = resolvedEmail
                 }
+                val googleDisplayName = user.displayName
                 if (overrideName != null && overrideName.isNotBlank() && overrideName != existing.name) {
                     updates["name"] = overrideName
-                } else if (existing.name == "Guest Learner" && !user.displayName.isNullOrBlank()) {
-                    updates["name"] = user.displayName!!
+                } else if (existing.name == "Guest Learner" && !googleDisplayName.isNullOrBlank()) {
+                    updates["name"] = googleDisplayName
                 }
                 if (overridePhotoUrl != null && overridePhotoUrl.isNotBlank()) {
                     updates["photoURL"] = overridePhotoUrl
@@ -389,7 +388,7 @@ class UserRepository(
             .limit(limit)
             .snapshots()
             .map { snapshot ->
-                snapshot.toObjects(LeaderboardEntry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                snapshot.safeToObjects(LeaderboardEntry::class.java)
             }
             .catch { error ->
                 val root = unwrapFirestoreThrowable(error)

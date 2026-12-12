@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,10 +33,12 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Translate
@@ -49,6 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +69,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.BuildConfig
 import com.example.data.firebase.AuthManager
 import com.example.data.firebase.GoogleSignInResult
 import com.example.data.firebase.UserRepository
@@ -89,6 +94,7 @@ import com.example.ui.theme.SoftSurface
 import com.example.ui.theme.SubtleBorder
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -114,9 +120,13 @@ fun ProfileScreen(
 
     var showEditNameDialog by remember { mutableStateOf(false) }
     var nameDraft by remember(userProfile?.name) { mutableStateOf(userProfile?.name.orEmpty()) }
+    var nameError by remember { mutableStateOf<String?>(null) }
     var showPhotoPreviewDialog by remember { mutableStateOf(false) }
     var pickedPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var directPhotoUrlDraft by remember { mutableStateOf("") }
+    var photoUrlError by remember { mutableStateOf<String?>(null) }
+    var showSignOutConfirm by remember { mutableStateOf(false) }
+    var uidCopied by remember { mutableStateOf(false) }
 
     var showLinkEmailDialog by remember { mutableStateOf(false) }
     var linkName by remember { mutableStateOf("") }
@@ -124,6 +134,13 @@ fun ProfileScreen(
     var linkPassword by remember { mutableStateOf("") }
     var linkError by remember { mutableStateOf<String?>(null) }
     var isLinking by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uidCopied) {
+        if (uidCopied) {
+            delay(2000)
+            uidCopied = false
+        }
+    }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -164,12 +181,24 @@ fun ProfileScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(contentAlignment = Alignment.BottomEnd) {
+                        val launchPhotoPicker = {
+                            photoUrlError = null
+                            photoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                        Box(
+                            contentAlignment = Alignment.BottomEnd,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable(onClick = launchPhotoPicker)
+                                .testTag("profile_change_photo_button")
+                        ) {
                             val photo = userProfile?.photoURL.orEmpty()
                             if (photo.startsWith("https://")) {
                                 AsyncImage(
                                     model = photo,
-                                    contentDescription = userProfile?.name,
+                                    contentDescription = userProfile?.name ?: strings.changePhoto,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
                                         .size(74.dp)
@@ -183,17 +212,10 @@ fun ProfileScreen(
                                 )
                             }
                             Surface(
-                                onClick = {
-                                    photoPicker.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                },
                                 shape = CircleShape,
                                 color = EmeraldPrimary,
                                 border = BorderStroke(2.dp, PureWhite),
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .testTag("profile_change_photo_button")
+                                modifier = Modifier.size(28.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     if (isUploadingPhoto) {
@@ -271,9 +293,10 @@ fun ProfileScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
-                                        text = "${strings.firebaseUidLabel}: $displayUid",
+                                        text = if (uidCopied) strings.uidCopiedMessage else "${strings.firebaseUidLabel}: $displayUid",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = TextSecondary,
+                                        color = if (uidCopied) EmeraldPrimary else TextSecondary,
+                                        fontWeight = if (uidCopied) FontWeight.SemiBold else FontWeight.Normal,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier
@@ -284,14 +307,15 @@ fun ProfileScreen(
                                         onClick = {
                                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                             clipboard?.setPrimaryClip(ClipData.newPlainText("Firebase UID", displayUid))
+                                            uidCopied = true
                                         },
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.size(36.dp)
                                     ) {
                                         Icon(
-                                            Icons.Rounded.ContentCopy,
+                                            imageVector = if (uidCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
                                             contentDescription = strings.firebaseUidLabel,
-                                            tint = TextSecondary,
-                                            modifier = Modifier.size(14.dp)
+                                            tint = if (uidCopied) EmeraldPrimary else TextSecondary,
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     }
                                 }
@@ -348,9 +372,9 @@ fun ProfileScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
-                        if (linkError != null) {
+                        linkError?.let { err ->
                             Spacer(Modifier.height(8.dp))
-                            Text(linkError!!, style = MaterialTheme.typography.bodySmall, color = HeartRed)
+                            Text(err, style = MaterialTheme.typography.bodySmall, color = HeartRed)
                         }
                         Spacer(Modifier.height(12.dp))
                         TactilePrimaryButton(
@@ -466,33 +490,120 @@ fun ProfileScreen(
                     icon = Icons.AutoMirrored.Rounded.Logout,
                     borderColor = HeartRed.copy(alpha = 0.5f),
                     contentColor = HeartRed,
-                    onClick = onSignOut,
+                    onClick = { showSignOutConfirm = true },
                     modifier = Modifier.fillMaxWidth(),
                     testTag = "profile_sign_out_button"
                 )
             }
+
+            // About & Version Info
+            item(key = "about_app_card") {
+                TactileSurfaceCard(
+                    containerColor = SoftSurface,
+                    borderColor = SubtleBorder
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = EmeraldPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = strings.aboutAppTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MintTintSurface,
+                            border = BorderStroke(1.dp, MintBorder)
+                        ) {
+                            Text(
+                                text = "${strings.versionLabel} ${BuildConfig.VERSION_NAME}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = EmeraldDark,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = strings.aboutAppBody,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
+            }
         }
+    }
+
+    if (showSignOutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showSignOutConfirm = false },
+            containerColor = PureWhite,
+            title = { Text(strings.confirmSignOutTitle, fontWeight = FontWeight.Bold) },
+            text = { Text(strings.confirmSignOutMessage, color = TextSecondary) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSignOutConfirm = false
+                        onSignOut()
+                    }
+                ) {
+                    Text(strings.signOutButton, color = HeartRed, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSignOutConfirm = false }) {
+                    Text(strings.cancelButton)
+                }
+            }
+        )
     }
 
     if (showEditNameDialog) {
         AlertDialog(
-            onDismissRequest = { showEditNameDialog = false },
+            onDismissRequest = {
+                nameError = null
+                showEditNameDialog = false
+            },
             containerColor = PureWhite,
             title = { Text(strings.fullNameLabel) },
             text = {
-                OutlinedTextField(
-                    value = nameDraft,
-                    onValueChange = { nameDraft = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = nameDraft,
+                        onValueChange = {
+                            nameDraft = it
+                            nameError = null
+                        },
+                        singleLine = true,
+                        isError = nameError != null,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    nameError?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = HeartRed
+                        )
+                    }
+                }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
                         if (nameDraft.trim().length >= 2) {
+                            nameError = null
                             onUpdateName(nameDraft.trim())
                             showEditNameDialog = false
+                        } else {
+                            nameError = strings.validationShortName
                         }
                     }
                 ) {
@@ -500,14 +611,20 @@ fun ProfileScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showEditNameDialog = false }) {
+                TextButton(
+                    onClick = {
+                        nameError = null
+                        showEditNameDialog = false
+                    }
+                ) {
                     Text(strings.cancelButton)
                 }
             }
         )
     }
 
-    if (showPhotoPreviewDialog && pickedPhotoUri != null) {
+    val photoUri = pickedPhotoUri
+    if (showPhotoPreviewDialog && photoUri != null) {
         AlertDialog(
             onDismissRequest = { showPhotoPreviewDialog = false },
             containerColor = PureWhite,
@@ -515,7 +632,7 @@ fun ProfileScreen(
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     AsyncImage(
-                        model = pickedPhotoUri,
+                        model = photoUri,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -533,11 +650,23 @@ fun ProfileScreen(
                         Spacer(Modifier.height(8.dp))
                         OutlinedTextField(
                             value = directPhotoUrlDraft,
-                            onValueChange = { directPhotoUrlDraft = it },
+                            onValueChange = {
+                                directPhotoUrlDraft = it
+                                photoUrlError = null
+                            },
                             label = { Text(strings.pasteImageUrlHint) },
+                            isError = photoUrlError != null,
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
+                        photoUrlError?.let { err ->
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = HeartRed
+                            )
+                        }
                     }
                 }
             },
@@ -545,11 +674,14 @@ fun ProfileScreen(
                 TextButton(
                     onClick = {
                         if (isImageHostingConfigured) {
-                            onUploadPhoto(pickedPhotoUri!!)
+                            onUploadPhoto(photoUri)
                             showPhotoPreviewDialog = false
                         } else if (directPhotoUrlDraft.trim().startsWith("https://")) {
+                            photoUrlError = null
                             onSetDirectPhotoUrl(directPhotoUrlDraft.trim())
                             showPhotoPreviewDialog = false
+                        } else {
+                            photoUrlError = strings.pasteImageUrlHint
                         }
                     }
                 ) {
@@ -573,34 +705,60 @@ fun ProfileScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = linkName,
-                        onValueChange = { linkName = it },
+                        onValueChange = {
+                            linkName = it
+                            linkError = null
+                        },
                         label = { Text(strings.fullNameLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = linkEmail,
-                        onValueChange = { linkEmail = it },
+                        onValueChange = {
+                            linkEmail = it
+                            linkError = null
+                        },
                         label = { Text(strings.emailLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = linkPassword,
-                        onValueChange = { linkPassword = it },
+                        onValueChange = {
+                            linkPassword = it
+                            linkError = null
+                        },
                         label = { Text(strings.passwordLabel) },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    linkError?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = HeartRed
+                        )
+                    }
                 }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        if (linkName.isBlank() || !Patterns.EMAIL_ADDRESS.matcher(linkEmail.trim()).matches() || linkPassword.length < 6) {
-                            linkError = strings.authErrorInvalidEmail
-                            return@TextButton
+                        when {
+                            linkName.trim().length < 2 -> {
+                                linkError = strings.authErrorEmptyName
+                                return@TextButton
+                            }
+                            !Patterns.EMAIL_ADDRESS.matcher(linkEmail.trim()).matches() -> {
+                                linkError = strings.authErrorInvalidEmail
+                                return@TextButton
+                            }
+                            linkPassword.length < 6 -> {
+                                linkError = strings.authErrorShortPassword
+                                return@TextButton
+                            }
                         }
                         showLinkEmailDialog = false
                         isLinking = true

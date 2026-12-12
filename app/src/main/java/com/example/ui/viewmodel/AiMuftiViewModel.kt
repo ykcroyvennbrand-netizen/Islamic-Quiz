@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.content.CuratedMuftiKnowledgeEngine
 import com.example.data.content.IslamicKnowledgeLibrary
 import com.example.data.firebase.LearningRepository
 import com.example.data.firebase.VaultAndNoticeRepository
@@ -17,7 +18,6 @@ import com.example.data.model.ProphetStory
 import com.example.data.model.QuizQuestion
 import com.example.data.model.UiState
 import com.example.data.remote.AiMuftiService
-import com.example.data.remote.MissingGeminiKeyException
 import com.example.localization.AppLanguage
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 enum class AiMuftiMode {
     ASK,
@@ -48,6 +49,8 @@ class AiMuftiViewModel(
     private val aiMuftiService: AiMuftiService
 ) : ViewModel() {
 
+    val isLiveAiAvailable: Boolean = aiMuftiService.isConfigured()
+
     val sessionsState: StateFlow<UiState<List<AiChatSession>>> =
         vaultRepository.observeAiChatSessions(currentUserId)
             .map<List<AiChatSession>, UiState<List<AiChatSession>>> { UiState.Success(it) }
@@ -60,16 +63,31 @@ class AiMuftiViewModel(
     private val _activeSessionId = MutableStateFlow<String?>(null)
     val activeSessionId: StateFlow<String?> = _activeSessionId.asStateFlow()
 
+    // Local in-memory messages for instant optimistic display & seamless offline fallback
+    private val _localMessages = MutableStateFlow<List<AiChatMessage>>(emptyList())
+
+    private val firestoreMessagesFlow = _activeSessionId.flatMapLatest { sessionId ->
+        if (sessionId.isNullOrBlank()) {
+            flowOf(emptyList())
+        } else {
+            vaultRepository.observeAiChatMessages(sessionId, currentUserId)
+                .catch { error ->
+                    Log.w("AiMuftiVM", "Error loading messages", unwrapFirestoreThrowable(error))
+                    emit(emptyList())
+                }
+        }
+    }
+
     val messagesState: StateFlow<List<AiChatMessage>> =
-        _activeSessionId.flatMapLatest { sessionId ->
-            if (sessionId.isNullOrBlank()) {
-                flowOf(emptyList())
+        combine(firestoreMessagesFlow, _localMessages) { remote, local ->
+            if (remote.isEmpty()) {
+                local
+            } else if (local.isEmpty()) {
+                remote
             } else {
-                vaultRepository.observeAiChatMessages(sessionId, currentUserId)
-                    .catch { error ->
-                        Log.w("AiMuftiVM", "Error loading messages", unwrapFirestoreThrowable(error))
-                        emit(emptyList())
-                    }
+                val remoteFingerprints = remote.map { "${it.sender}|${it.text.take(80)}" }.toSet()
+                val unsyncedLocal = local.filter { "${it.sender}|${it.text.take(80)}" !in remoteFingerprints }
+                remote + unsyncedLocal
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
@@ -85,8 +103,11 @@ class AiMuftiViewModel(
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
-    private val _isMissingKey = MutableStateFlow(false)
-    val isMissingKey: StateFlow<Boolean> = _isMissingKey.asStateFlow()
+    private val _followUpSuggestions = MutableStateFlow<List<String>>(emptyList())
+    val followUpSuggestions: StateFlow<List<String>> = _followUpSuggestions.asStateFlow()
+
+    private val _savedMessageIds = MutableStateFlow<Set<String>>(emptySet())
+    val savedMessageIds: StateFlow<Set<String>> = _savedMessageIds.asStateFlow()
 
     val firestoreHadiths: StateFlow<List<DailyHadith>> =
         learningRepository.observeDailyHadiths(includeInactive = false)
@@ -132,8 +153,15 @@ class AiMuftiViewModel(
         } else {
             IslamicKnowledgeLibrary.getHadiths(topic)
         }
-        (matchingRemote + fetched + curated).distinctBy {
-            it.referenceSource.ifBlank { it.textEn.ifBlank { it.id } }.trim().lowercase()
+        (matchingRemote + fetched + curated).distinctBy { h ->
+            val textKey = h.textEn.ifBlank { h.textBn }.trim().take(70).lowercase()
+            val arabicKey = h.arabicText.trim().take(40)
+            val refKey = h.referenceSource.trim().lowercase()
+            if (textKey.isNotBlank() || arabicKey.isNotBlank()) {
+                "$textKey|$arabicKey|$refKey"
+            } else {
+                h.id
+            }
         }
     }.stateIn(
         viewModelScope,
@@ -164,12 +192,13 @@ class AiMuftiViewModel(
     fun setMode(mode: AiMuftiMode) {
         _activeMode.value = mode
         _errorMessage.value = null
-        _isMissingKey.value = false
     }
 
     fun attachContext(context: AiMuftiContext) {
         _pendingContext.value = context
         _activeSessionId.value = null
+        _localMessages.value = emptyList()
+        _followUpSuggestions.value = emptyList()
         _activeMode.value = AiMuftiMode.ASK
         _errorMessage.value = null
     }
@@ -180,21 +209,35 @@ class AiMuftiViewModel(
 
     fun startNewSession() {
         _activeSessionId.value = null
+        _localMessages.value = emptyList()
+        _followUpSuggestions.value = emptyList()
         _pendingContext.value = null
         _errorMessage.value = null
-        _isMissingKey.value = false
     }
 
     fun selectSession(sessionId: String) {
         _activeSessionId.value = sessionId
+        _localMessages.value = emptyList()
+        _followUpSuggestions.value = emptyList()
         _pendingContext.value = null
         _activeMode.value = AiMuftiMode.ASK
         _errorMessage.value = null
     }
 
+    fun deleteSession(sessionId: String) {
+        if (sessionId.isBlank()) return
+        viewModelScope.launch {
+            val res = vaultRepository.deleteAiChatSession(currentUserId, sessionId)
+            if (res.isSuccess && _activeSessionId.value == sessionId) {
+                startNewSession()
+            } else if (res.isFailure) {
+                _errorMessage.value = res.exceptionOrNull()?.localizedMessage ?: "Failed to delete chat"
+            }
+        }
+    }
+
     fun clearError() {
         _errorMessage.value = null
-        _isMissingKey.value = false
     }
 
     fun sendMessage(userText: String, language: AppLanguage) {
@@ -204,10 +247,19 @@ class AiMuftiViewModel(
         viewModelScope.launch {
             _isSending.value = true
             _errorMessage.value = null
-            _isMissingKey.value = false
+            _followUpSuggestions.value = emptyList()
 
             val currentContext = _pendingContext.value
             val currentHistory = messagesState.value
+
+            // Show the user's message immediately for crisp, responsive chat UX
+            val localUserMsg = AiChatMessage(
+                id = "local_user_${UUID.randomUUID()}",
+                userId = currentUserId,
+                sender = "user",
+                text = trimmed
+            )
+            _localMessages.update { it + localUserMsg }
 
             var sessionId = _activeSessionId.value
             if (sessionId.isNullOrBlank()) {
@@ -217,30 +269,97 @@ class AiMuftiViewModel(
                     language = language.code,
                     contextSummary = currentContext?.questionText.orEmpty()
                 )
-                sessionId = created.getOrElse { err ->
-                    _errorMessage.value = err.localizedMessage ?: "Failed to create chat session"
-                    _isSending.value = false
-                    return@launch
+                sessionId = created.getOrNull()
+                if (!sessionId.isNullOrBlank()) {
+                    _activeSessionId.value = sessionId
                 }
-                _activeSessionId.value = sessionId
             }
 
-            vaultRepository.appendAiChatMessage(currentUserId, sessionId, "user", trimmed)
+            if (!sessionId.isNullOrBlank()) {
+                vaultRepository.appendAiChatMessage(currentUserId, sessionId, "user", trimmed)
+            }
 
-            val aiResult = aiMuftiService.generateReply(
-                history = currentHistory,
-                userMessage = trimmed,
-                language = language,
-                quizContext = currentContext
+            // Try live Gemini Mufti first if configured; seamlessly fall back to built-in Scholarly Engine on failure or offline
+            val liveReply = if (aiMuftiService.isConfigured()) {
+                aiMuftiService.generateReply(
+                    history = currentHistory,
+                    userMessage = trimmed,
+                    language = language,
+                    quizContext = currentContext
+                ).getOrNull()
+            } else {
+                null
+            }
+
+            val finalReply: String
+            val followUps: List<String>
+
+            if (!liveReply.isNullOrBlank()) {
+                finalReply = liveReply
+                followUps = CuratedMuftiKnowledgeEngine.suggestFollowUps(trimmed, liveReply, language)
+            } else {
+                val fallback = CuratedMuftiKnowledgeEngine.generateAnswer(
+                    userMessage = trimmed,
+                    appLanguage = language,
+                    quizContext = currentContext,
+                    extraHadiths = firestoreHadiths.value,
+                    extraStories = availableStories.value
+                )
+                finalReply = fallback.replyText
+                followUps = fallback.followUpSuggestions
+            }
+
+            val localMuftiMsg = AiChatMessage(
+                id = "local_mufti_${UUID.randomUUID()}",
+                userId = currentUserId,
+                sender = "mufti",
+                text = finalReply
             )
+            _localMessages.update { it + localMuftiMsg }
+            _followUpSuggestions.value = followUps
+            _pendingContext.value = null
 
-            aiResult.onSuccess { reply ->
-                vaultRepository.appendAiChatMessage(currentUserId, sessionId, "mufti", reply)
-            }.onFailure { err ->
-                handleAiFailure(err)
+            if (!sessionId.isNullOrBlank()) {
+                val saved = vaultRepository.appendAiChatMessage(currentUserId, sessionId, "mufti", finalReply)
+                if (saved.isSuccess) {
+                    // Remote snapshot listener now holds the persisted messages; clear redundant local duplicates cleanly
+                    _localMessages.value = emptyList()
+                }
             }
 
             _isSending.value = false
+        }
+    }
+
+    fun bookmarkMuftiReply(message: AiChatMessage, language: AppLanguage) {
+        val key = message.id.ifBlank { message.text.hashCode().toString() }
+        if (_savedMessageIds.value.contains(key)) return
+        _savedMessageIds.update { it + key }
+        viewModelScope.launch {
+            val cleanSummary = message.text
+                .replace("### ", "")
+                .replace("## ", "")
+                .replace("**", "")
+                .trim()
+            val titleSnippet = cleanSummary.lines()
+                .firstOrNull { it.length > 10 && !it.startsWith("Bismillah", ignoreCase = true) && !it.startsWith("বিসমিল্লাহ") }
+                ?.take(80)
+                ?: if (language == AppLanguage.BANGLA) "মুফতির দিকনির্দেশনা" else "Mufti Scholarly Guidance"
+
+            val item = BookmarkItem(
+                userId = currentUserId,
+                titleEn = titleSnippet,
+                titleBn = titleSnippet,
+                contentEn = cleanSummary.take(2500),
+                contentBn = cleanSummary.take(2500),
+                referenceSource = "AI Mufti Guidance",
+                sourceType = "HADITH"
+            )
+            val res = vaultRepository.addBookmark(currentUserId, item)
+            if (res.isFailure) {
+                _savedMessageIds.update { it - key }
+                _errorMessage.value = res.exceptionOrNull()?.localizedMessage ?: "Failed to save to Vault"
+            }
         }
     }
 
@@ -262,7 +381,6 @@ class AiMuftiViewModel(
         viewModelScope.launch {
             _isLoadingHadiths.value = true
             _errorMessage.value = null
-            _isMissingKey.value = false
             _selectedHadithTopic.value = cleanTopic
             if (!append) _fetchedHadiths.value = emptyList()
 
@@ -291,7 +409,7 @@ class AiMuftiViewModel(
                 }
             }.onFailure { err ->
                 if (hadithList.value.isEmpty() || append) {
-                    handleAiFailure(err)
+                    _errorMessage.value = err.localizedMessage ?: "Could not fetch additional Hadiths."
                 }
             }
             _isLoadingHadiths.value = false
@@ -320,7 +438,7 @@ class AiMuftiViewModel(
                     }
                 },
                 referenceSource = hadith.referenceSource,
-                sourceType = "HADITH"
+                sourceType = hadith.type.ifBlank { "HADITH" }
             )
             val res = vaultRepository.addBookmark(currentUserId, item)
             if (res.isFailure) {
@@ -338,7 +456,6 @@ class AiMuftiViewModel(
             _isLoadingStory.value = true
             _isCurrentStorySaved.value = false
             _errorMessage.value = null
-            _isMissingKey.value = false
 
             val lower = cleanName.lowercase()
             val localOrRemote = availableStories.value.firstOrNull { s ->
@@ -354,7 +471,7 @@ class AiMuftiViewModel(
 
             if (!aiMuftiService.isConfigured()) {
                 if (localOrRemote == null) {
-                    _isMissingKey.value = true
+                    _errorMessage.value = "Story not found in the offline library. Choose any Prophet chip above."
                 }
                 _isLoadingStory.value = false
                 return@launch
@@ -366,7 +483,7 @@ class AiMuftiViewModel(
                     _prophetStory.value = story
                 }.onFailure { err ->
                     if (localOrRemote == null) {
-                        handleAiFailure(err)
+                        _errorMessage.value = err.localizedMessage ?: "Could not load Prophet story."
                     }
                 }
             }
@@ -421,7 +538,6 @@ class AiMuftiViewModel(
         viewModelScope.launch {
             _isGeneratingQuiz.value = true
             _errorMessage.value = null
-            _isMissingKey.value = false
 
             val fallbackQuestions = IslamicKnowledgeLibrary.getQuizQuestions(cleanTopic, questionCount)
             val res = if (aiMuftiService.isConfigured()) {
@@ -451,14 +567,6 @@ class AiMuftiViewModel(
                 _errorMessage.value = "Could not load quiz questions."
             }
             _isGeneratingQuiz.value = false
-        }
-    }
-
-    private fun handleAiFailure(err: Throwable) {
-        if (err is MissingGeminiKeyException) {
-            _isMissingKey.value = true
-        } else {
-            _errorMessage.value = err.localizedMessage ?: "AI Mufti could not respond."
         }
     }
 }

@@ -49,7 +49,8 @@ class QuizViewModel(
     learningRepository: LearningRepository,
     private val userRepository: UserRepository,
     private val vaultRepository: VaultAndNoticeRepository,
-    private val preloadedQuestions: List<QuizQuestion>? = null
+    private val preloadedQuestions: List<QuizQuestion>? = null,
+    private val fallbackQuestions: List<QuizQuestion> = emptyList()
 ) : ViewModel() {
 
     val questionsState: StateFlow<UiState<List<QuizQuestion>>> =
@@ -58,13 +59,23 @@ class QuizViewModel(
                 .stateIn(viewModelScope, SharingStarted.Eagerly, UiState.Success(preloadedQuestions))
         } else {
             learningRepository.observeQuestionsByLesson(lesson.id)
-                .map<List<QuizQuestion>, UiState<List<QuizQuestion>>> { UiState.Success(it) }
+                .map<List<QuizQuestion>, UiState<List<QuizQuestion>>> { remote ->
+                    UiState.Success(remote.ifEmpty { fallbackQuestions })
+                }
                 .catch { error ->
                     val root = unwrapFirestoreThrowable(error)
                     Log.w("QuizViewModel", "Error loading questions", root)
-                    emit(UiState.Error(root.localizedMessage ?: "Failed to load questions"))
+                    if (fallbackQuestions.isNotEmpty()) {
+                        emit(UiState.Success(fallbackQuestions))
+                    } else {
+                        emit(UiState.Error(root.localizedMessage ?: "Failed to load questions"))
+                    }
                 }
-                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+                .stateIn(
+                    viewModelScope,
+                    SharingStarted.WhileSubscribed(5000L),
+                    if (fallbackQuestions.isNotEmpty()) UiState.Success(fallbackQuestions) else UiState.Loading
+                )
         }
 
     private val _session = MutableStateFlow(
@@ -91,10 +102,13 @@ class QuizViewModel(
                 current.selectedOptionIndex != null && current.selectedOptionIndex.toLong() == question.correctIndex
             }
             QuestionType.FILL_BLANK -> {
-                val input = current.fillBlankAnswer.trim().lowercase()
-                val targetEn = question.correctAnswerEn.trim().lowercase()
-                val targetBn = question.correctAnswerBn.trim().lowercase()
-                input.isNotBlank() && (input == targetEn || (targetBn.isNotBlank() && input == targetBn))
+                val input = normalizeAnswer(current.fillBlankAnswer)
+                val targetEn = normalizeAnswer(question.correctAnswerEn)
+                val targetBn = normalizeAnswer(question.correctAnswerBn)
+                input.isNotBlank() && (
+                    (targetEn.isNotBlank() && input == targetEn) ||
+                        (targetBn.isNotBlank() && input == targetBn)
+                    )
             }
         }
 
@@ -197,4 +211,11 @@ class QuizViewModel(
             explanation = question.localizedExplanation(language),
             referenceSource = question.referenceSource
         )
+
+    private fun normalizeAnswer(raw: String): String =
+        raw.trim()
+            .lowercase()
+            .replace(Regex("[.,!?;:'\"()\\-–—]"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
 }

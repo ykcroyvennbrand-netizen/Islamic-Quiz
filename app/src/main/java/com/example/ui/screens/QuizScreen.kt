@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
@@ -36,8 +37,8 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocalFireDepartment
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,8 +47,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -95,11 +100,21 @@ fun QuizScreen(
     onExit: () -> Unit,
     onAskAiMufti: (AiMuftiContext) -> Unit
 ) {
-    BackHandler { onExit() }
-
     val strings = LocalStrings.current
     val questionsState by quizViewModel.questionsState.collectAsStateWithLifecycle()
     val session by quizViewModel.session.collectAsStateWithLifecycle()
+    var showExitConfirm by remember { mutableStateOf(false) }
+
+    val handleExitRequest = {
+        val hasProgress = !session.isCompleted && (session.currentIndex > 0 || session.hasSubmitted)
+        if (hasProgress) {
+            showExitConfirm = true
+        } else {
+            onExit()
+        }
+    }
+
+    BackHandler { handleExitRequest() }
 
     Column(
         modifier = Modifier
@@ -117,7 +132,7 @@ fun QuizScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
-                onClick = onExit,
+                onClick = handleExitRequest,
                 modifier = Modifier.testTag("quiz_exit_button")
             ) {
                 Icon(Icons.Rounded.Close, contentDescription = strings.exitQuiz, tint = TextPrimary)
@@ -173,7 +188,7 @@ fun QuizScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     EmptyStateCard(
-                        icon = Icons.Rounded.MenuBook,
+                        icon = Icons.AutoMirrored.Rounded.MenuBook,
                         title = lesson.localizedTitle(language),
                         body = state.message,
                         actionLabel = strings.backToLearn,
@@ -191,7 +206,7 @@ fun QuizScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         EmptyStateCard(
-                            icon = Icons.Rounded.MenuBook,
+                            icon = Icons.AutoMirrored.Rounded.MenuBook,
                             title = lesson.localizedTitle(language),
                             body = strings.noQuestionsInLesson,
                             actionLabel = strings.backToLearn,
@@ -235,6 +250,30 @@ fun QuizScreen(
                 }
             }
         }
+    }
+
+    if (showExitConfirm) {
+        AlertDialog(
+            onDismissRequest = { showExitConfirm = false },
+            containerColor = PureWhite,
+            title = { Text(strings.confirmExitQuizTitle, fontWeight = FontWeight.Bold) },
+            text = { Text(strings.confirmExitQuizMessage, color = TextSecondary) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showExitConfirm = false
+                        onExit()
+                    }
+                ) {
+                    Text(strings.exitQuiz, color = HeartRed, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExitConfirm = false }) {
+                    Text(strings.stayButton, color = EmeraldDark, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
     }
 }
 
@@ -412,8 +451,13 @@ private fun QuizQuestionBody(
                         .testTag("quiz_fill_blank_input")
                 )
                 if (hasSubmitted && !isCurrentCorrect) {
+                    val answerLabel = if (language == AppLanguage.BANGLA) {
+                        strings.correctAnswerBnLabel
+                    } else {
+                        strings.correctAnswerEnLabel
+                    }
                     Text(
-                        text = "${strings.correctAnswerEnLabel}: ${question.localizedCorrectAnswer(language)}",
+                        text = "$answerLabel: ${question.localizedCorrectAnswer(language)}",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = EmeraldDark

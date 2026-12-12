@@ -77,6 +77,7 @@ fun ProphetStoryEditorDialog(
     var lessonsBnText by remember { mutableStateOf(initial?.keyLessonsBn?.joinToString("\n").orEmpty()) }
     var orderIndex by remember { mutableStateOf((initial?.orderIndex ?: 0L).toString()) }
     var active by remember { mutableStateOf(initial?.active ?: true) }
+    var validationError by remember { mutableStateOf<String?>(null) }
 
     val chapterStates = remember {
         mutableStateListOf<EditableChapterState>().apply {
@@ -173,12 +174,19 @@ fun ProphetStoryEditorDialog(
                     Text(strings.activeLabel)
                     Switch(checked = active, onCheckedChange = { active = it })
                 }
+                validationError?.let { err ->
+                    Text(err, style = MaterialTheme.typography.bodySmall, color = HeartRed)
+                }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
-                    if (prophetNameEn.isBlank() && prophetNameBn.isBlank()) return@TextButton
+                    if (prophetNameEn.isBlank() && prophetNameBn.isBlank()) {
+                        validationError = strings.validationRequiredField
+                        return@TextButton
+                    }
+                    validationError = null
                     val builtChapters = chapterStates.mapNotNull { ch ->
                         if (ch.headingEn.isBlank() && ch.headingBn.isBlank() && ch.storyEn.isBlank() && ch.storyBn.isBlank()) {
                             null

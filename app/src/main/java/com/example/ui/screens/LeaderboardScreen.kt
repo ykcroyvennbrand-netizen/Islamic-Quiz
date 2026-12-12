@@ -125,7 +125,7 @@ fun LeaderboardScreen(
                             )
                         }
                     } else {
-                        itemsIndexed(entries, key = { _, e -> e.userId }) { idx, entry ->
+                        itemsIndexed(entries, key = { idx, e -> "${e.userId.ifBlank { "lb" }}_$idx" }) { idx, entry ->
                             val isCurrentUser = entry.userId == currentUserId
                             val rank = idx + 1
                             TactileSurfaceCard(

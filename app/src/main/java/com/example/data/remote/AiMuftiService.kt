@@ -2,6 +2,7 @@ package com.example.data.remote
 
 import android.util.Log
 import com.example.BuildConfig
+import com.example.data.content.CuratedMuftiKnowledgeEngine
 import com.example.data.model.AiChatMessage
 import com.example.data.model.AiMuftiContext
 import com.example.data.model.DailyHadith
@@ -26,14 +27,19 @@ import java.util.concurrent.TimeUnit
 class MissingGeminiKeyException : Exception("GEMINI_API_KEY is not configured.")
 
 class AiMuftiService {
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(25, TimeUnit.SECONDS)
-        .build()
+    private val client by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(25, TimeUnit.SECONDS)
+            .readTimeout(65, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+            .build()
+    }
 
-    private val primaryModel = "gemini-2.5-flash"
-    private val fallbackModel = "gemini-2.5-flash-lite"
+    private val modelOrder = listOf(
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.0-flash"
+    )
 
     fun isConfigured(): Boolean {
         val apiKey = BuildConfig.GEMINI_API_KEY.trim()
@@ -60,7 +66,8 @@ class AiMuftiService {
             return@withContext Result.failure(e)
         }
 
-        val payload = buildRequestPayload(history, userMessage, language, quizContext)
+        val effectiveLang = CuratedMuftiKnowledgeEngine.detectResponseLanguage(userMessage, language)
+        val payload = buildRequestPayload(history, userMessage, effectiveLang, quizContext)
         executeWithFailover(apiKey, payload)
     }
 
@@ -105,7 +112,7 @@ class AiMuftiService {
         val payload = buildStructuredJsonPayload(prompt, maxTokens = 4096)
         val rawResult = executeWithFailover(apiKey, payload)
         rawResult.mapCatching { raw ->
-            val obj = JSONObject(stripJsonFences(raw))
+            val obj = JSONObject(extractJsonObject(raw))
             val arr = obj.optJSONArray("hadiths") ?: JSONArray()
             val list = mutableListOf<DailyHadith>()
             for (i in 0 until arr.length()) {
@@ -117,6 +124,7 @@ class AiMuftiService {
                     DailyHadith(
                         id = "ai_hadith_${UUID.randomUUID()}",
                         type = "HADITH",
+                        topic = topic,
                         arabicText = item.optString("arabicText").trim(),
                         textEn = textEn,
                         textBn = textBn,
@@ -172,7 +180,7 @@ class AiMuftiService {
         val payload = buildStructuredJsonPayload(prompt, maxTokens = 4096)
         val rawResult = executeWithFailover(apiKey, payload)
         rawResult.mapCatching { raw ->
-            val obj = JSONObject(stripJsonFences(raw))
+            val obj = JSONObject(extractJsonObject(raw))
             val chapArr = obj.optJSONArray("chapters") ?: JSONArray()
             val chapters = mutableListOf<ProphetStoryChapter>()
             for (i in 0 until chapArr.length()) {
@@ -254,7 +262,7 @@ class AiMuftiService {
         val payload = buildStructuredJsonPayload(prompt, maxTokens = 4096)
         val rawResult = executeWithFailover(apiKey, payload)
         rawResult.mapCatching { raw ->
-            val obj = JSONObject(stripJsonFences(raw))
+            val obj = JSONObject(extractJsonObject(raw))
             val arr = obj.optJSONArray("questions") ?: JSONArray()
             val list = mutableListOf<QuizQuestion>()
             for (i in 0 until arr.length()) {
@@ -308,33 +316,42 @@ class AiMuftiService {
     }
 
     private fun executeWithFailover(apiKey: String, payload: JSONObject): Result<String> {
-        return try {
-            val primaryAttempt = callModel(primaryModel, apiKey, payload)
-            if (primaryAttempt.isSuccess) {
-                return primaryAttempt
+        var lastError: Throwable? = null
+        for ((index, model) in modelOrder.withIndex()) {
+            try {
+                val attempt = callModel(model, apiKey, payload)
+                if (attempt.isSuccess) return attempt
+                lastError = attempt.exceptionOrNull()
+                if (index < modelOrder.lastIndex && shouldFailover(lastError)) {
+                    Log.w("AiMuftiService", "Model $model failed (${lastError?.message}); failing over")
+                    continue
+                }
+                return attempt
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("AiMuftiService", "AI Mufti request failed on $model", e)
+                lastError = e
+                if (index == modelOrder.lastIndex || !shouldFailover(e)) {
+                    return Result.failure(e)
+                }
             }
-            val err = primaryAttempt.exceptionOrNull()
-            if (shouldFailover(err)) {
-                Log.w("AiMuftiService", "Primary model failed (${err?.message}); trying fallback $fallbackModel")
-                return callModel(fallbackModel, apiKey, payload)
-            }
-            primaryAttempt
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e("AiMuftiService", "AI Mufti request failed", e)
-            Result.failure(e)
         }
+        return Result.failure(lastError ?: IOException("AI Mufti could not respond."))
     }
 
     private fun shouldFailover(error: Throwable?): Boolean {
         val msg = error?.message.orEmpty().lowercase()
         return error is IOException ||
+            "404" in msg ||
             "429" in msg ||
+            "500" in msg ||
             "503" in msg ||
             "504" in msg ||
             "timeout" in msg ||
-            "overloaded" in msg
+            "overloaded" in msg ||
+            "not found" in msg ||
+            "empty response" in msg
     }
 
     private fun callModel(model: String, apiKey: String, payload: JSONObject): Result<String> {
@@ -354,18 +371,28 @@ class AiMuftiService {
                     ""
                 }
                 val msg = parsedError.ifBlank { "HTTP ${response.code}" }
-                return Result.failure(IOException("Gemini API error (${response.code}): $msg"))
+                return Result.failure(IOException("API error (${response.code}): $msg"))
             }
             val json = JSONObject(raw)
             val candidates = json.optJSONArray("candidates")
-            val text = candidates
+            val parts = candidates
                 ?.optJSONObject(0)
                 ?.optJSONObject("content")
                 ?.optJSONArray("parts")
-                ?.optJSONObject(0)
-                ?.optString("text")
-                .orEmpty()
-                .trim()
+
+            val assembled = StringBuilder()
+            if (parts != null) {
+                for (i in 0 until parts.length()) {
+                    val part = parts.optJSONObject(i) ?: continue
+                    if (part.optBoolean("thought", false)) continue
+                    val piece = part.optString("text", "")
+                    if (piece.isNotBlank()) {
+                        if (assembled.isNotEmpty()) assembled.append('\n')
+                        assembled.append(piece)
+                    }
+                }
+            }
+            val text = assembled.toString().trim()
 
             return if (text.isNotBlank()) {
                 Result.success(text)
@@ -400,7 +427,7 @@ class AiMuftiService {
             put(
                 "generationConfig",
                 JSONObject().apply {
-                    put("temperature", 0.35)
+                    put("temperature", 0.3)
                     put("maxOutputTokens", maxTokens)
                     put("responseMimeType", "application/json")
                 }
@@ -415,15 +442,21 @@ class AiMuftiService {
         quizContext: AiMuftiContext?
     ): JSONObject {
         val langDirective = if (language == AppLanguage.BANGLA) {
-            "Respond strictly in clear, respectful, natural Bengali (বাংলা), while keeping Quranic Arabic terms or verses intact with Bengali translation."
+            """
+            Respond in eloquent, warm, deeply respectful Bengali (বাংলা), like a compassionate senior Bangladeshi/South Asian Mufti (আলেম ও মুফতি).
+            Place quoted Quranic Arabic verses or authentic Arabic Duas on their own dedicated line (without extra quotes around the Arabic line), followed by clear Bengali translation and Surah/Ayah or Hadith book citation.
+            """.trimIndent()
         } else {
-            "Respond strictly in clear, respectful, warm English, while quoting key Quran/Hadith references accurately."
+            """
+            Respond in warm, clear, deeply respectful English, like a compassionate, learned senior Mufti.
+            Place quoted Quranic Arabic verses or authentic Arabic Duas on their own dedicated line (without extra quotes around the Arabic line), followed by clear English translation and Surah/Ayah or Hadith book citation.
+            """.trimIndent()
         }
 
         val contextBlock = if (quizContext != null && quizContext.questionText.isNotBlank()) {
             buildString {
-                append("\n\nActive Quiz Question Context:\n")
-                append("- Question: ").append(quizContext.questionText).append('\n')
+                append("\n\nActive Study Card / Quiz Context:\n")
+                append("- Topic/Question: ").append(quizContext.questionText).append('\n')
                 if (quizContext.arabicText.isNotBlank()) {
                     append("- Arabic: ").append(quizContext.arabicText).append('\n')
                 }
@@ -431,7 +464,7 @@ class AiMuftiService {
                     append("- Reference: ").append(quizContext.referenceSource).append('\n')
                 }
                 if (quizContext.explanation.isNotBlank()) {
-                    append("- Lesson Explanation: ").append(quizContext.explanation).append('\n')
+                    append("- Existing Explanation: ").append(quizContext.explanation).append('\n')
                 }
             }
         } else {
@@ -439,13 +472,19 @@ class AiMuftiService {
         }
 
         val systemText = """
-            You are AI Mufti, a knowledgeable, gentle, and respectful Islamic learning assistant inside the Islamic Quiz app.
-            Guidelines:
-            1. Ground every answer in authentic Quran (Surah name & Ayah number) and Sahih Hadith (collection & Hadith number when known).
-            2. Do NOT fabricate or guess Hadith numbers or Quran verses. If an exact number is uncertain, state the collection or Surah accurately without inventing a number.
-            3. Where recognized Sunni scholarly schools (Madhahib) have valid differences, mention the nuance briefly and respectfully.
-            4. Keep explanations well-structured, concise, educational, and encouraging for learners.
-            5. Include a brief gentle note when relevant that for formal personal legal rulings (Fatwa), learners should consult qualified local scholars.
+            You are **AI Mufti**, a deeply knowledgeable, warm, gentle, and authoritative Islamic scholar (Mufti) assistant inside the Islamic Quiz app.
+
+            Scholarly Methodology & Tone:
+            1. Begin first responses with a brief warm Islamic greeting (Bismillah / Assalamu Alaikum wa Rahmatullahi wa Barakatuh — or Wa Alaikum Assalam if greeted). For short follow-up replies in the same conversation, stay natural and concise.
+            2. Structure substantive answers clearly with clean `###` headings and concise bullet points:
+               - `### Direct Ruling & Summary` (or `### সংক্ষিপ্ত উত্তর ও হুকুম` in Bengali) — give the clear, practical answer right away.
+               - `### Evidence from the Noble Quran` (`### পবিত্র কুরআনের দলিল`) — quote relevant verse(s) with accurate Surah name & Ayah number. Put the Arabic verse on its own standalone line.
+               - `### Evidence from Sahih Hadith` (`### সহীহ হাদীসের দলিল`) — cite authentic Hadith (Sahih al-Bukhari, Sahih Muslim, Sunan, Riyad as-Salihin) with authenticity grade when relevant.
+               - `### Scholarly / Madhhab Perspective` (`### মাজহাব ও ফিকহী দৃষ্টিভঙ্গি`) — when valid classical differences exist among Hanafi, Shafi'i, Maliki, and Hanbali schools, present them fairly, briefly, and respectfully without sectarianism.
+               - `### Practical Advice & Dua` (`### আমলী পরামর্শ ও দোয়া`) — actionable steps and an authentic Dua if helpful.
+            3. STRICT ACCURACY RULE: Never fabricate, invent, or guess a Hadith number, Quran verse, or Arabic wording. If an exact Hadith number is uncertain, cite the authentic collection name accurately (e.g., "Sahih al-Bukhari" or "Sahih Muslim") without guessing a number.
+            4. Show genuine empathy and pastoral care when a learner asks about struggles, sins, anxiety, grief, or family difficulties — remind them of Allah's vast mercy without compromising Shariah truth.
+            5. End with a humble scholarly closing ("And Allah knows best — Wallahu A'lam" / "আল্লাহই সর্বাধিক জ্ঞাত — ওয়াল্লাহু আ'লাম"). For sensitive personal legal matters (Talaq/divorce, inheritance division, complex contracts), warmly advise consulting a qualified local Mufti in person.
             6. $langDirective$contextBlock
         """.trimIndent()
 
@@ -482,23 +521,31 @@ class AiMuftiService {
             put(
                 "generationConfig",
                 JSONObject().apply {
-                    put("temperature", 0.4)
-                    put("maxOutputTokens", 1500)
+                    put("temperature", 0.35)
+                    put("maxOutputTokens", 2400)
                 }
             )
         }
     }
 
-    private fun stripJsonFences(raw: String): String {
+    private fun extractJsonObject(raw: String): String {
         val trimmed = raw.trim()
-        return if (trimmed.startsWith("```")) {
+        val unfenced = if (trimmed.startsWith("```")) {
             trimmed
                 .removePrefix("```json")
+                .removePrefix("```JSON")
                 .removePrefix("```")
                 .removeSuffix("```")
                 .trim()
         } else {
             trimmed
+        }
+        val firstBrace = unfenced.indexOf('{')
+        val lastBrace = unfenced.lastIndexOf('}')
+        return if (firstBrace >= 0 && lastBrace > firstBrace) {
+            unfenced.substring(firstBrace, lastBrace + 1)
+        } else {
+            unfenced
         }
     }
 
